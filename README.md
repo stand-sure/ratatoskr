@@ -39,7 +39,7 @@ AI agents need to call APIs, but wiring each one up as an MCP server is tedious 
 2. **TOON compression** -- Reformats JSON responses into [Token-Optimized Output Notation](https://toonformat.dev/), cutting 30-60% of tokens while improving LLM reasoning quality.
 3. **AI response agent** -- For large payloads, an internal AI agent prunes the response down to just the data that answers the question asked, with untrusted-schema markers that help protect against prompt injection.
 
-Part of a trio of AI agent infrastructure tools: [AgentGit](https://github.com/innago-property-management/stand-sure-ai) (identity), Phlegyas (authorization), and Ratatoskr (capability/tooling).
+Part of a trio of AI agent infrastructure tools: [AgentGit](https://github.com/stand-sure/stand-sure-ai) (identity), Phlegyas (authorization), and Ratatoskr (capability/tooling).
 
 ---
 
@@ -515,7 +515,7 @@ Planned improvements (contributions welcome):
 ## Development
 
 ```bash
-git clone https://github.com/innago-property-management/ratatoskr.git
+git clone https://github.com/stand-sure/ratatoskr.git
 cd ratatoskr
 uv sync --group dev --group toon
 uv run pytest tests/ -v      # Tests (1412 passing)

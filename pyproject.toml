@@ -47,10 +47,10 @@ prometheus = [
 api-agent = "api_agent.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/innago-property-management/ratatoskr"
-Repository = "https://github.com/innago-property-management/ratatoskr"
-Issues = "https://github.com/innago-property-management/ratatoskr/issues"
-Changelog = "https://github.com/innago-property-management/ratatoskr/releases"
+Homepage = "https://github.com/stand-sure/ratatoskr"
+Repository = "https://github.com/stand-sure/ratatoskr"
+Issues = "https://github.com/stand-sure/ratatoskr/issues"
+Changelog = "https://github.com/stand-sure/ratatoskr/releases"
 
 [build-system]
 requires = ["hatchling"]

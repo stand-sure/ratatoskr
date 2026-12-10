@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: ratatoskr
-          image: ghcr.io/innago-property-management/ratatoskr:latest
+          image: ghcr.io/stand-sure/ratatoskr:latest
           ports:
             - name: http
               containerPort: 3000

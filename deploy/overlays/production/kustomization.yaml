@@ -7,7 +7,7 @@ resources:
 
 # Override image tag for production releases
 images:
-  - name: ghcr.io/innago-property-management/ratatoskr
+  - name: ghcr.io/stand-sure/ratatoskr
     newTag: "1.0.1"  # Pin to release tag
 
 patches:
