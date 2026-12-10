@@ -95,7 +95,8 @@ async def execute_request(
     headers: dict[str, str] | None = None,
     allow_unsafe: bool = False,
     allow_unsafe_paths: list[str] | None = None,
-    endpoint_allowlist: EndpointAllowlist | None = None,
+    *,
+    endpoint_allowlist: EndpointAllowlist | None,
 ) -> dict[str, Any]:
     """Execute REST API request. Unsafe methods blocked unless explicitly allowed.
 
@@ -110,7 +111,9 @@ async def execute_request(
         allow_unsafe: Allow all POST/PUT/DELETE/PATCH methods
         allow_unsafe_paths: Glob patterns for paths where unsafe methods are allowed
         endpoint_allowlist: (config, header) patterns from ``endpoint_guard.allowlist_for``.
-            Checked against the substituted path before any request is sent.
+            Checked against the substituted path before any request is sent. Required
+            (keyword-only) so a new caller cannot silently skip it; pass None only where
+            no request context exists.
 
     Returns:
         Dict with success/data or error

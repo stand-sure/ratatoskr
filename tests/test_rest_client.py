@@ -1,8 +1,15 @@
 """Tests for REST client."""
 
+from functools import partial
+
 import pytest
 
-from api_agent.rest.client import _build_url, _is_path_allowed, execute_request
+from api_agent.rest.client import _build_url, _is_path_allowed
+from api_agent.rest.client import execute_request as _execute_request
+
+# Client-level tests run without a request context; allowlist enforcement is covered
+# in test_endpoint_guard.py / test_allowlist_enforcement.py.
+execute_request = partial(_execute_request, endpoint_allowlist=None)
 
 
 class TestIsPathAllowed:

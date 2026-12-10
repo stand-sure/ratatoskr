@@ -60,6 +60,13 @@ class TestRestRefusal:
         cfg = ("GET /users/*", "GET /users/{id}")
         assert rest_refusal("GET", "/users/{id}", {"id": value}, cfg, None) is not None
 
+    @pytest.mark.parametrize("x", ["42/secrets", "../admin"])
+    def test_chained_placeholder_cannot_smuggle_segments(self, x):
+        """id="{x}" is substituted first, then x fills it — must not pass via the template."""
+        cfg = ("GET /users/{id}",)
+        params = {"id": "{x}", "x": x}
+        assert rest_refusal("GET", "/users/{id}", params, cfg, None) is not None
+
     @pytest.mark.parametrize(
         "path",
         [

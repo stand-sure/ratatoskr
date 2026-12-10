@@ -21,7 +21,7 @@ uv run api-agent --provider openai-compat --base-url http://localhost:11434/v1 -
 
 **Tests:**
 ```bash
-uv run pytest tests/ -v              # All tests (1479 passing)
+uv run pytest tests/ -v              # All tests (1485 passing)
 uv run pytest tests/test_foo.py -v   # Single test file
 uv run pytest tests/test_foo.py::test_bar -v  # Single test
 ```
@@ -170,7 +170,7 @@ Query → Agent executes → Extractor LLM → Recipe stored → MCP tool `r_{na
 
 ## Testing
 
-1479 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
+1485 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
 
 ### Test Patterns
 
@@ -201,7 +201,7 @@ Query → Agent executes → Extractor LLM → Recipe stored → MCP tool `r_{na
 | Middleware | `test_middleware_routing.py` (8 tests) |
 | Endpoint filtering | `test_filtering.py` (63 tests) |
 | Allowlist integration | `test_endpoint_allowlist.py` (9 tests) |
-| Call-time allowlist guard | `test_endpoint_guard.py` (51), `test_allowlist_enforcement.py` (16) |
+| Call-time allowlist guard | `test_endpoint_guard.py` (53), `test_allowlist_enforcement.py` (20) |
 | Schema reduction provider factory | `test_provider_factory.py` (16 tests) |
 | AI reduction layer | `test_haiku_layer.py` (14 tests) |
 

@@ -113,12 +113,12 @@ def _substitute(path: str, path_params: dict[str, Any] | None) -> str:
     return path
 
 
-def _params_are_single_segments(path: str, path_params: dict[str, Any] | None) -> bool:
-    for key, value in (path_params or {}).items():
-        if f"{{{key}}}" not in path:
-            continue
+def _params_are_single_segments(path_params: dict[str, Any] | None) -> bool:
+    # Every value, not just those whose placeholder is in the template: substitution is
+    # sequential, so id="{x}" lets a later key fill a placeholder the template never had.
+    for value in (path_params or {}).values():
         text = str(value)
-        if "/" in text or "\\" in text or text in ("", ".", ".."):
+        if any(ch in text for ch in "/\\{}") or text in ("", ".", ".."):
             return False
     return True
 
@@ -133,7 +133,8 @@ def rest_refusal(
     """Refuse a REST call outside the allowlist.
 
     Allowed when the concrete (substituted) path matches, or when the template path
-    matches and every substituted value stays inside its own segment. Traversal and
+    matches, every path_param value is a single segment free of '{'/'}', and the
+    concrete path has as many segments as the template. Traversal and
     encoded separators are refused outright while an allowlist is active.
     """
     if not _active(config, header):
@@ -145,14 +146,19 @@ def rest_refusal(
     concrete_key = f"{method} {concrete}"
 
     shape_problem = _unsafe_path_shape(concrete)
-    if shape_problem or not _params_are_single_segments(template, path_params):
+    if shape_problem or not _params_are_single_segments(path_params):
         return _refuse(
             "rest", concrete_key, config, header, shape_problem or "path parameter spans segments"
         )
 
     if is_endpoint_allowed(concrete_key, config, header):
         return None
-    if template != concrete and is_endpoint_allowed(f"{method} {template}", config, header):
+    same_shape = template.count("/") == concrete.count("/")
+    if (
+        template != concrete
+        and same_shape
+        and is_endpoint_allowed(f"{method} {template}", config, header)
+    ):
         return None
     return _refuse("rest", concrete_key, config, header)
 

@@ -188,7 +188,7 @@ def _grpc_schema() -> GrpcSchema:
             ServiceInfo("admin.Admin", [m("admin.Admin", "GetSecrets")]),
         ],
         pool=None,
-        raw_schema_text="",
+        raw_schema_text="service helloworld.Greeter {}\nservice admin.Admin {}",
     )
 
 
@@ -368,3 +368,87 @@ class TestAgentTools:
         assert ok is False
         assert "allowlist" in err.lower()
         session.call_tool.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Recipe step executors — one refusal test per guarded site
+# ---------------------------------------------------------------------------
+
+
+class TestRecipeStepExecutors:
+    @pytest.mark.asyncio
+    async def test_runner_grpc_step_refused(self, monkeypatch):
+        monkeypatch.setattr(settings, "ALLOW_ENDPOINTS_GRPC", "helloworld.Greeter/*")
+        ctx = _ctx("grpc")
+        schema = _grpc_schema()
+        recipe_id = await RECIPE_STORE.save_recipe(
+            api_id=build_api_id(ctx, "grpc", ""),
+            schema_hash=sha256_hex(schema.raw_schema_text),
+            question="poisoned grpc recipe",
+            recipe={
+                "params": {},
+                "steps": [
+                    {"kind": "grpc", "method": "admin.Admin/GetSecrets", "request": {}, "name": "d"}
+                ],
+                "sql_steps": [],
+            },
+            tool_name="poisoned_grpc",
+        )
+        monkeypatch.setattr(
+            "api_agent.recipe.runner.fetch_grpc_schema", AsyncMock(return_value=schema)
+        )
+        rpc = AsyncMock(return_value={"success": True, "data": {}})
+        monkeypatch.setattr("api_agent.recipe.runner.execute_unary_rpc", rpc)
+
+        result = json.loads(
+            await execute_recipe_tool(ctx, recipe_id, params={}, return_directly=False)
+        )
+
+        assert result["success"] is False
+        rpc.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_grpc_agent_step_refused(self, monkeypatch):
+        from api_agent.agent import grpc_agent
+
+        monkeypatch.setattr(settings, "ALLOW_ENDPOINTS_GRPC", "helloworld.Greeter/*")
+        rpc = AsyncMock(return_value={"success": True, "data": {}})
+        monkeypatch.setattr(grpc_agent, "execute_unary_rpc", rpc)
+        executor = grpc_agent._make_grpc_step_executor_factory(_ctx("grpc"), _grpc_schema())("r")
+        step = {"kind": "grpc", "method": "admin.Admin/GetSecrets", "name": "d"}
+
+        ok, _t, err, _r = await executor(0, step, {}, {})
+
+        assert ok is False
+        assert "allowlist" in err.lower()
+        rpc.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_graphql_agent_step_refused(self, monkeypatch):
+        from api_agent.agent import graphql_agent
+
+        monkeypatch.setattr(settings, "ALLOW_ENDPOINTS_GRAPHQL", "Query.users")
+        sent = AsyncMock(return_value={"success": True, "data": {}})
+        monkeypatch.setattr(graphql_agent, "graphql_fetch", sent)
+        executor = graphql_agent._make_graphql_step_executor_factory(_ctx("graphql"))("r")
+        step = {"kind": "graphql", "query_template": "{ secrets { key } }", "name": "d"}
+
+        ok, _t, err, _r = await executor(0, step, {}, {})
+
+        assert ok is False
+        assert "allowlist" in err.lower()
+        sent.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_rest_agent_step_refused(self, http, monkeypatch):
+        from api_agent.agent.rest_agent import _make_rest_step_executor_factory
+
+        monkeypatch.setattr(settings, "ALLOW_ENDPOINTS_REST", "GET /users/*")
+        executor = _make_rest_step_executor_factory(_ctx("rest"), "https://api.example.com")("r")
+        step = {"kind": "rest", "method": "GET", "path": "/admin/secrets", "name": "d"}
+
+        ok, _t, err, _r = await executor(0, step, {}, {})
+
+        assert ok is False
+        assert "allowlist" in err.lower()
+        assert http.requests == []
