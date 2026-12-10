@@ -8,6 +8,10 @@ on:
 # PyPI uses Trusted Publishing (OIDC) — no API tokens required.
 # Docker pushes multi-arch images to ghcr.io with semver tags.
 
+# Default-deny for the GITHUB_TOKEN; each job grants only what it needs.
+permissions:
+  contents: read
+
 jobs:
   # ──────────────────────────────────────────────
   # Job 1: Build and publish Python package to PyPI
