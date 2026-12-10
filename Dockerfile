@@ -32,10 +32,14 @@ LABEL org.opencontainers.image.title="ratatoskr" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Innago"
 
+# appuser has no home directory, so the default $HOME/.cache recipe path is
+# unwritable. /tmp is writable here and in k8s (emptyDir). Mount a volume and
+# override API_AGENT_RECIPE_SQLITE_PATH for recipes that outlive the pod.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_CACHE_DIR=/tmp/uv-cache \
-    PORT=3000
+    PORT=3000 \
+    API_AGENT_RECIPE_SQLITE_PATH=/tmp/ratatoskr/recipes.db
 
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ca-certificates \

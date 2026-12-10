@@ -62,17 +62,30 @@ jobs:
           ignore-unfixed: true
 
       - name: Test Docker image health
+        # Read-only root + tmpfs /tmp mirrors the k8s securityContext. Fails if
+        # the container installs packages at startup or recipe persistence
+        # cannot initialise.
         run: |
-          docker run -d --name test-container \
+          docker run -d --name test-container --read-only --tmpfs /tmp \
             -e OPENAI_API_KEY=test \
             -p 3000:3000 \
             api-agent:test
-          for i in $(seq 1 30); do
-            curl -sf http://localhost:3000/health && exit 0
+          ok=0
+          for _ in $(seq 1 30); do
+            if curl -sf http://localhost:3000/health >/dev/null; then ok=1; break; fi
             sleep 1
           done
-          docker logs test-container
-          exit 1
+          logs=$(docker logs test-container 2>&1)
+          fail=0
+          if [ "$ok" != 1 ]; then echo "::error::/health never returned 200"; fail=1; fi
+          if grep -qE '^ *(Installed|Downloading|Uninstalled) ' <<<"$logs"; then
+            echo "::error::container installed packages at startup"; fail=1
+          fi
+          if grep -q 'sqlite_backend_init_failed' <<<"$logs"; then
+            echo "::error::recipe SQLite backend failed to initialise"; fail=1
+          fi
+          if [ "$fail" = 1 ]; then echo "$logs"; fi
+          exit "$fail"
 
       - name: Cleanup test container
         if: always()
