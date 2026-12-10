@@ -71,6 +71,71 @@ class TestDuckDBSandbox:
             csv_mod.to_csv([{"id": 1}])
             mock_sandbox.assert_called_once()
 
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SELECT * FROM read_text('/etc/passwd')",
+            "SELECT * FROM read_blob('/etc/passwd')",
+            "SELECT * FROM glob('/*')",
+            "SELECT * FROM read_json_auto('https://example.com/x.json')",
+            "SELECT * FROM duckdb_secrets()",
+        ],
+    )
+    def test_sandbox_blocks_external_readers(self, sql):
+        """Every file/network reader stays blocked after _sandbox()."""
+        conn = _connect_duckdb()
+        _sandbox(conn)
+        try:
+            with pytest.raises(duckdb.Error, match="(?i)disabled|permission"):
+                conn.execute(sql)
+        finally:
+            conn.close()
+
+    def test_sandbox_cannot_be_reenabled(self):
+        """Once sandboxed, external access cannot be switched back on."""
+        conn = _connect_duckdb()
+        _sandbox(conn)
+        try:
+            with pytest.raises(duckdb.Error):
+                conn.execute("SET enable_external_access = true")
+        finally:
+            conn.close()
+
+    def test_sandbox_blocks_quack_connect(self):
+        """DuckDB 2.0 CONNECT (quack remote) is blocked by the sandbox."""
+        conn = _connect_duckdb()
+        _sandbox(conn)
+        try:
+            with pytest.raises(duckdb.Error, match="(?i)disabled|permission"):
+                conn.execute("CONNECT 'quack://127.0.0.1:1'")
+        finally:
+            conn.close()
+
+
+# ---------------------------------------------------------------------------
+# DuckDB 2.0: deterministic timezone for TIMESTAMPTZ inference
+# ---------------------------------------------------------------------------
+
+
+class TestDuckDBTimeZone:
+    """DuckDB 2.0 infers ISO strings with an offset as TIMESTAMPTZ and renders
+    them in the session TimeZone (host-local by default). Pin to UTC so results
+    don't depend on the host's timezone."""
+
+    def test_connection_timezone_is_utc(self):
+        conn = _connect_duckdb()
+        try:
+            tz = conn.execute("SELECT current_setting('TimeZone')").fetchall()[0][0]
+        finally:
+            conn.close()
+        assert tz == "UTC"
+
+    def test_offset_timestamp_rendered_in_utc(self):
+        data = {"events": [{"ts": "2024-01-02T03:04:05Z"}]}
+        result = execute_sql(data, "SELECT CAST(ts AS VARCHAR) AS s FROM events")
+        assert result["success"] is True
+        assert result["result"][0]["s"].startswith("2024-01-02 03:04:05")
+
 
 # ---------------------------------------------------------------------------
 # F3: Table name sanitization
