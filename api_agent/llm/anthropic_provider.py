@@ -46,11 +46,13 @@ class AnthropicProvider(LLMProvider):
             else:
                 api_messages.append(msg)
 
+        # `temperature` is accepted for interface parity but deliberately not sent:
+        # anthropic SDK 2.x (API version 2026-10-21) removed temperature/top_p/top_k,
+        # and the API returns 400 for them even at default values.
         kwargs: dict[str, Any] = {
             "model": self.model,
             "messages": api_messages,
             "max_tokens": max_tokens,
-            "temperature": temperature,
         }
         if system_content:
             kwargs["system"] = system_content
