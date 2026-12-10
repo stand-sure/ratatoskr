@@ -248,7 +248,10 @@ async def fetch_schema(
     finally:
         sync_channel.close()
 
-    pool = dp_module.DescriptorPool(reflection_db)
+    # protobuf defines DescriptorPool.__new__ only when the C extension is active
+    # (conditional in the class body), so ty flags it as possibly missing; either
+    # way the class is constructible.
+    pool = dp_module.DescriptorPool(reflection_db)  # ty: ignore[possibly-missing-implicit-call]
     services = _extract_services(list(service_names), pool)
     raw_text = build_schema_text(services, pool)
 

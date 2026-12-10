@@ -230,8 +230,14 @@ def create_params_model(pspec: dict[str, Any], tname: str):
         model_config = ConfigDict(extra="forbid")
 
     type_map = {"str": str, "int": int, "float": float, "bool": bool}
-    field_defs = {}
+    # Field definitions reach create_model as **kwargs alongside its own
+    # dunder options (__base__, __config__, ...). Names with a leading
+    # underscore are invalid pydantic fields and could collide with those
+    # options, so reject them up front with a clear error.
+    field_defs: dict[str, Any] = {}
     for pname, pinfo in pspec.items():
+        if pname.startswith("_"):
+            raise ValueError(f"Recipe param {pname!r} must not start with a leading underscore")
         py_type = type_map.get(pinfo.get("type", "str"), str)
         example = pinfo.get("default")
         desc = f"Required. e.g. {example}" if example is not None else "Required"

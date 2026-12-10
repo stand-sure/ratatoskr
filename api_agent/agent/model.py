@@ -6,6 +6,8 @@ before import but after the settings singleton) take effect.
 
 from __future__ import annotations
 
+from typing import cast
+
 from ..llm.provider import LLMProvider
 from .progress import get_turn_context, increment_turn
 
@@ -61,7 +63,9 @@ class _ProviderProxy:
         return getattr(get_provider(), name)
 
 
-provider: LLMProvider = _ProviderProxy()  # type: ignore[assignment]
+# The proxy is structurally an LLMProvider via __getattr__ delegation; cast so
+# callers see the real interface instead of an opaque proxy type.
+provider: LLMProvider = cast(LLMProvider, _ProviderProxy())
 
 
 def get_inject_instructions():

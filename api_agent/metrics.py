@@ -80,7 +80,7 @@ def init_metrics() -> bool:
 
         # Optional Prometheus reader
         try:
-            from opentelemetry.exporter.prometheus import (  # type: ignore[unresolved-import]
+            from opentelemetry.exporter.prometheus import (
                 PrometheusMetricReader,
             )
 
