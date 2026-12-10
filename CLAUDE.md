@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Setup:**
 ```bash
-uv sync --group dev
+uv sync --group dev --group toon
 ```
 
 **Run server:**

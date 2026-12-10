@@ -215,22 +215,39 @@ class TestGracefulShutdown:
             create_app()
             mock_register.assert_called()
 
-    def test_shutdown_closes_pool(self):
-        """The shutdown handler calls pool.close_all."""
+    def test_lifespan_shutdown_runs_cleanup(self):
+        """Exiting the app lifespan runs shutdown_cleanup (Starlette 1.0 lifespan, not on_shutdown)."""
+        from starlette.testclient import TestClient
+
         from api_agent.__main__ import create_app
 
-        app = create_app()
-        # Find the shutdown handler
-        shutdown_handlers = [h for h in app.router.on_shutdown if callable(h)]
-        assert len(shutdown_handlers) >= 1
+        with (
+            patch("api_agent.__main__.install_shutdown_signals"),
+            patch("api_agent.__main__.shutdown_cleanup", new_callable=AsyncMock) as mock_cleanup,
+        ):
+            app = create_app()
+            with TestClient(app):
+                mock_cleanup.assert_not_awaited()
+            mock_cleanup.assert_awaited()
 
-    def test_create_app_registers_startup_with_signal_handlers(self):
-        """create_app registers a startup event handler for signal installation."""
+    def test_lifespan_startup_installs_signals_and_loads_stores(self):
+        """Entering the app lifespan installs signal handlers and loads recipes before serving."""
+        from starlette.testclient import TestClient
+
         from api_agent.__main__ import create_app
 
-        app = create_app()
-        startup_handlers = [h for h in app.router.on_startup if callable(h)]
-        assert len(startup_handlers) >= 1
+        with (
+            patch("api_agent.__main__.install_shutdown_signals") as mock_signals,
+            patch("api_agent.__main__.shutdown_cleanup", new_callable=AsyncMock),
+            patch(
+                "api_agent.recipe.store.init_recipe_store", new_callable=AsyncMock
+            ) as mock_recipes,
+        ):
+            app = create_app()
+            with TestClient(app) as client:
+                mock_signals.assert_called_once()
+                mock_recipes.assert_awaited_once()
+                assert client.get("/health").status_code == 200
 
     @pytest.mark.asyncio
     async def test_install_signal_handlers(self):
