@@ -12,6 +12,7 @@
   <a href="https://pypi.org/project/api-agent-ratatoskr/"><img src="https://img.shields.io/pypi/v/api-agent-ratatoskr?color=blue" alt="PyPI"></a>
   <a href="https://pypi.org/project/api-agent-ratatoskr/"><img src="https://img.shields.io/pypi/pyversions/api-agent-ratatoskr" alt="Python"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/stand-sure/ratatoskr"><img src="https://api.scorecard.dev/projects/github.com/stand-sure/ratatoskr/badge" alt="OpenSSF Scorecard"></a>
 </p>
 
 <p align="center">
