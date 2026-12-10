@@ -57,7 +57,7 @@ _HINT = "Check {setting} config and X-Allow-Endpoints header."
 def allowlist_for(protocol: Protocol, ctx: RequestContext | None) -> EndpointAllowlist:
     """Resolve (config, header) patterns exactly as the agents' schema filters do."""
     config = parse_config_allowlist(getattr(settings, _CONFIG_SETTING[protocol]))
-    header = (ctx.allow_endpoints or None) if ctx is not None else None
+    header = ctx.allow_endpoints if ctx is not None else None
     return config, header
 
 

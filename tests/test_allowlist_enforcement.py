@@ -32,7 +32,7 @@ _TARGETS: dict[str, tuple[str, str | None]] = {
 }
 
 
-def _ctx(api_type: str, allow_endpoints: tuple[str, ...] = ()) -> RequestContext:
+def _ctx(api_type: str, allow_endpoints: tuple[str, ...] | None = None) -> RequestContext:
     target_url, base_url = _TARGETS[api_type]
     return RequestContext(
         target_url=target_url,
