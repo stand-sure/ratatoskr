@@ -136,7 +136,7 @@ class TestRequestContext:
             poll_paths=(),
         )
         with pytest.raises(Exception):  # FrozenInstanceError
-            ctx.target_url = "new"  # type: ignore[misc]  # intentional write to frozen field
+            ctx.target_url = "new"  # ty: ignore[invalid-assignment]  # intentional write to frozen field
 
 
 class TestBaseUrl:

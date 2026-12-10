@@ -39,14 +39,14 @@ def init_tracing() -> None:
 
         # Instrument OpenAI/Anthropic clients if available
         try:
-            from openinference.instrumentation.openai import OpenAIInstrumentor  # noqa: I001  # type: ignore[unresolved-import]
+            from openinference.instrumentation.openai import OpenAIInstrumentor  # noqa: I001
 
             OpenAIInstrumentor().instrument(tracer_provider=provider)
         except ImportError:
             logger.debug("openai_instrumentation_unavailable")
 
         try:
-            from openinference.instrumentation.anthropic import AnthropicInstrumentor  # noqa: I001  # type: ignore[unresolved-import]
+            from openinference.instrumentation.anthropic import AnthropicInstrumentor  # noqa: I001
 
             AnthropicInstrumentor().instrument(tracer_provider=provider)
         except ImportError:

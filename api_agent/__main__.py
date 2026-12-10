@@ -179,7 +179,7 @@ def create_app():
     prometheus_ok = init_metrics()
     if prometheus_ok:
         try:
-            from prometheus_client import (  # type: ignore[unresolved-import]
+            from prometheus_client import (
                 CONTENT_TYPE_LATEST,
                 generate_latest,
             )
