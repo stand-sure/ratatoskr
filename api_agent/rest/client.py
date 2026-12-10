@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 import httpx
 import structlog
 
+from ..endpoint_guard import EndpointAllowlist, rest_refusal
 from ..pool import pool
 
 logger = structlog.get_logger(__name__)
@@ -94,6 +95,7 @@ async def execute_request(
     headers: dict[str, str] | None = None,
     allow_unsafe: bool = False,
     allow_unsafe_paths: list[str] | None = None,
+    endpoint_allowlist: EndpointAllowlist | None = None,
 ) -> dict[str, Any]:
     """Execute REST API request. Unsafe methods blocked unless explicitly allowed.
 
@@ -107,11 +109,18 @@ async def execute_request(
         headers: Headers to send (e.g., Authorization)
         allow_unsafe: Allow all POST/PUT/DELETE/PATCH methods
         allow_unsafe_paths: Glob patterns for paths where unsafe methods are allowed
+        endpoint_allowlist: (config, header) patterns from ``endpoint_guard.allowlist_for``.
+            Checked against the substituted path before any request is sent.
 
     Returns:
         Dict with success/data or error
     """
     method = method.upper()
+
+    if endpoint_allowlist is not None:
+        refusal = rest_refusal(method, path, path_params, *endpoint_allowlist)
+        if refusal:
+            return {"success": False, "error": refusal}
 
     # Block unsafe methods by default
     if method in _UNSAFE_METHODS and not allow_unsafe:

@@ -9,6 +9,7 @@ from pydantic import Field
 
 from ..config import settings
 from ..context import MissingHeaderError, RequestContext, get_request_context
+from ..endpoint_guard import allowlist_for, graphql_refusal, grpc_refusal
 from ..graphql import execute_query
 from ..grpc.client import (
     execute_bidi_streaming_rpc,
@@ -67,6 +68,10 @@ async def _execute_graphql(
     if not query:
         return {"ok": False, "error": "query param required for GraphQL"}
 
+    refusal = graphql_refusal(query, *allowlist_for("graphql", ctx))
+    if refusal:
+        return {"ok": False, "error": refusal}
+
     result = await execute_query(query, variables, ctx.target_url, ctx.target_headers)
 
     if not result.get("success"):
@@ -107,6 +112,10 @@ async def _execute_grpc(
             "ok": False,
             "error": f"Method '{grpc_method}' not found in schema. Available methods: {available}",
         }
+
+    refusal = grpc_refusal(method_info.full_method_path, *allowlist_for("grpc", ctx))
+    if refusal:
+        return {"ok": False, "error": refusal}
 
     # Route by streaming type
     is_client_stream = method_info.client_streaming and not method_info.server_streaming
@@ -219,6 +228,7 @@ async def _execute_rest(
         base_url=base_url,
         headers=ctx.target_headers,
         allow_unsafe_paths=list(ctx.allow_unsafe_paths),
+        endpoint_allowlist=allowlist_for("rest", ctx),
     )
 
     if not result.get("success"):

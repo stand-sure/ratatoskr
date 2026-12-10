@@ -11,6 +11,7 @@ import structlog
 
 from ..config import settings
 from ..context import RequestContext
+from ..endpoint_guard import allowlist_for, mcp_refusal
 from ..executor import extract_tables_from_response
 from ..filtering import is_endpoint_allowed, parse_config_allowlist
 from ..llm.tools import tool
@@ -340,7 +341,7 @@ sql_query_tool = create_sql_query_tool(_ctx_vars, _log, "Call mcp_call first.")
 # ---------------------------------------------------------------------------
 
 
-def _make_mcp_step_executor_factory(session: Any):
+def _make_mcp_step_executor_factory(session: Any, ctx: RequestContext | None = None):
     """Build an MCP step executor factory for recipe tools.
 
     Returns a factory: (recipe_id) -> async step_executor
@@ -381,6 +382,10 @@ def _make_mcp_step_executor_factory(session: Any):
                     )
             else:
                 args_dict = render_param_refs(args_raw or {}, params)
+
+            refusal = mcp_refusal(tool_name, *allowlist_for("mcp", ctx))
+            if refusal:
+                return False, None, json.dumps({"success": False, "error": refusal}, indent=2), None
 
             result = await _invoke_mcp_tool(session, tool_name, args_dict)
             if not result["success"]:
@@ -539,7 +544,7 @@ async def _run_with_session(
         tools=agent_tools,
         instructions=_build_system_prompt(),
         api_id=build_api_id(ctx, "mcp"),
-        recipe_step_executor_factory=_make_mcp_step_executor_factory(session),
+        recipe_step_executor_factory=_make_mcp_step_executor_factory(session, ctx),
         recipe_item_key="executed_calls",
     )
 

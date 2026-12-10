@@ -8,6 +8,7 @@ from typing import Any
 
 from ..agent.graphql_agent import fetch_graphql_schema_raw
 from ..context import RequestContext
+from ..endpoint_guard import allowlist_for, graphql_refusal, grpc_refusal
 from ..executor import extract_tables_from_response
 from ..graphql import execute_query as graphql_execute
 from ..grpc.client import (
@@ -96,6 +97,9 @@ async def execute_recipe_tool(
                 return False, None, error_json("missing query_template"), None
 
             query = render_text_template(tmpl, params)
+            refusal = graphql_refusal(query, *allowlist_for("graphql", ctx))
+            if refusal:
+                return False, None, error_json(refusal), None
             res = await graphql_execute(query, None, ctx.target_url, ctx.target_headers)
             if not res.get("success"):
                 return False, None, error_json(res.get("error", "query failed")), None
@@ -156,6 +160,10 @@ async def execute_recipe_tool(
 
             if not method_info:
                 return False, None, error_json(f"method not found: {method_path}"), None
+
+            refusal = grpc_refusal(method_info.full_method_path, *allowlist_for("grpc", ctx))
+            if refusal:
+                return False, None, error_json(refusal), None
 
             # Route by streaming type
             if method_info.client_streaming and method_info.server_streaming:
@@ -289,6 +297,7 @@ async def execute_recipe_tool(
             base_url=base_url,
             headers=ctx.target_headers,
             allow_unsafe_paths=list(ctx.allow_unsafe_paths),
+            endpoint_allowlist=allowlist_for("rest", ctx),
         )
         if not res.get("success"):
             return False, None, error_json(res.get("error", "request failed")), None
