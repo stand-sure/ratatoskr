@@ -28,7 +28,7 @@ FROM python:3.11.15-slim@sha256:d6e4d224f70f9e0172a06a3a2eba2f768eb146811a349278
 # OCI image metadata — https://github.com/opencontainers/image-spec/blob/main/annotations.md
 LABEL org.opencontainers.image.title="ratatoskr" \
       org.opencontainers.image.description="Universal MCP server for querying GraphQL, REST, and gRPC APIs using natural language" \
-      org.opencontainers.image.source="https://github.com/innago-property-management/ratatoskr" \
+      org.opencontainers.image.source="https://github.com/stand-sure/ratatoskr" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Innago"
 
