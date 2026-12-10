@@ -99,8 +99,8 @@ async def execute_unary_rpc(
         return {"success": True, "data": response_dict}
 
     except grpc.RpcError as e:
-        code = e.code()  # type: ignore[unresolved-attribute]  # grpc stubs incomplete
-        details = e.details() or str(code)  # type: ignore[unresolved-attribute]
+        code = e.code()  # ty: ignore[missing-attribute]  # grpc stubs incomplete
+        details = e.details() or str(code)  # ty: ignore[missing-attribute]
         hint = _error_hint(code)
         error_msg = f"gRPC error [{code.name}]: {details}"
         if hint:
@@ -206,8 +206,8 @@ async def execute_server_streaming_rpc(
         }
 
     except grpc.RpcError as e:
-        code = e.code()  # type: ignore[unresolved-attribute]  # grpc stubs incomplete
-        details = e.details() or str(code)  # type: ignore[unresolved-attribute]
+        code = e.code()  # ty: ignore[missing-attribute]  # grpc stubs incomplete
+        details = e.details() or str(code)  # ty: ignore[missing-attribute]
         hint = _error_hint(code)
         error_msg = f"gRPC error [{code.name}]: {details}"
         if hint:
@@ -324,8 +324,8 @@ async def execute_client_streaming_rpc(
         }
 
     except grpc.RpcError as e:
-        code = e.code()  # type: ignore[unresolved-attribute]  # grpc stubs incomplete
-        details = e.details() or str(code)  # type: ignore[unresolved-attribute]
+        code = e.code()  # ty: ignore[missing-attribute]  # grpc stubs incomplete
+        details = e.details() or str(code)  # ty: ignore[missing-attribute]
         hint = _error_hint(code)
         error_msg = f"gRPC error [{code.name}]: {details}"
         if hint:
@@ -434,8 +434,8 @@ async def execute_bidi_streaming_rpc(
         }
 
     except grpc.RpcError as e:
-        code = e.code()  # type: ignore[unresolved-attribute]  # grpc stubs incomplete
-        details = e.details() or str(code)  # type: ignore[unresolved-attribute]
+        code = e.code()  # ty: ignore[missing-attribute]  # grpc stubs incomplete
+        details = e.details() or str(code)  # ty: ignore[missing-attribute]
         hint = _error_hint(code)
         error_msg = f"gRPC error [{code.name}]: {details}"
         if hint:

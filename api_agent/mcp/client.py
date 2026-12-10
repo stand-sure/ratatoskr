@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 import structlog
 from mcp import ClientSession
@@ -15,7 +15,7 @@ logger = structlog.get_logger(__name__)
 
 
 @asynccontextmanager
-async def mcp_stdio_session(params: StdioServerParameters) -> AsyncIterator[ClientSession]:
+async def mcp_stdio_session(params: StdioServerParameters) -> AsyncGenerator[ClientSession, None]:
     """Async context manager for a stdio MCP session.
 
     Spawns the target process, opens a ClientSession, calls initialize(),
@@ -34,7 +34,7 @@ async def mcp_stdio_session(params: StdioServerParameters) -> AsyncIterator[Clie
 
 
 @asynccontextmanager
-async def mcp_http_session(url: str) -> AsyncIterator[ClientSession]:
+async def mcp_http_session(url: str) -> AsyncGenerator[ClientSession, None]:
     """Async context manager for an HTTP MCP session.
 
     Tries streamable-http first (MCP 1.0+), falls back to legacy SSE transport

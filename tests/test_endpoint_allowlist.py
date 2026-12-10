@@ -22,7 +22,7 @@ from tests.conftest import make_text_response, make_tool_call_response
 # ---------------------------------------------------------------------------
 
 
-def _graphql_ctx(allow_endpoints: tuple[str, ...] = ()) -> RequestContext:
+def _graphql_ctx(allow_endpoints: tuple[str, ...] | None = None) -> RequestContext:
     return RequestContext(
         target_url="https://example.com/graphql",
         target_headers={"Authorization": "Bearer test-token"},
@@ -35,7 +35,7 @@ def _graphql_ctx(allow_endpoints: tuple[str, ...] = ()) -> RequestContext:
     )
 
 
-def _rest_ctx(allow_endpoints: tuple[str, ...] = ()) -> RequestContext:
+def _rest_ctx(allow_endpoints: tuple[str, ...] | None = None) -> RequestContext:
     return RequestContext(
         target_url="https://example.com/openapi.json",
         target_headers={"Authorization": "Bearer test-token"},
@@ -431,7 +431,7 @@ class TestGrpcAllowlistEmpty:
             include_result=False,
             allow_unsafe_paths=(),
             poll_paths=(),
-            allow_endpoints=(),
+            allow_endpoints=None,  # config-only: no header
         )
         result = await process_grpc_query("Say hello", ctx)
 

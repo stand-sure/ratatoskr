@@ -11,6 +11,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastmcp import FastMCP
+from fastmcp.tools import FunctionTool
 
 from api_agent.config import settings
 from api_agent.context import RequestContext
@@ -32,7 +33,7 @@ _TARGETS: dict[str, tuple[str, str | None]] = {
 }
 
 
-def _ctx(api_type: str, allow_endpoints: tuple[str, ...] = ()) -> RequestContext:
+def _ctx(api_type: str, allow_endpoints: tuple[str, ...] | None = None) -> RequestContext:
     target_url, base_url = _TARGETS[api_type]
     return RequestContext(
         target_url=target_url,
@@ -81,8 +82,8 @@ async def execute_fn():
     mcp = FastMCP("test")
     register_execute_tool(mcp)
     tool = await mcp.get_tool("_execute")
-    assert tool is not None
-    return tool.fn  # type: ignore[unresolved-attribute]
+    assert isinstance(tool, FunctionTool)
+    return tool.fn
 
 
 def _use_ctx(monkeypatch, ctx: RequestContext) -> None:

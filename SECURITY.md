@@ -76,13 +76,9 @@ Only the latest release receives security updates.
 
 **Please do not open public issues for security vulnerabilities.**
 
-### GitHub Security Advisories (Preferred)
+### GitHub Security Advisories
 
-Report vulnerabilities through [GitHub Security Advisories](https://github.com/innago-property-management/ratatoskr/security/advisories/new). This allows private discussion and coordinated disclosure.
-
-### Email
-
-Send reports to [security@innago.com](mailto:security@innago.com). Include a description, reproduction steps, potential impact, and a suggested fix if any.
+Report vulnerabilities through [GitHub Security Advisories](https://github.com/stand-sure/ratatoskr/security/advisories/new). This allows private discussion and coordinated disclosure. Include a description, reproduction steps, potential impact, and a suggested fix if any.
 
 ## Response Timeline
 

@@ -2,10 +2,11 @@
 
 import json
 import time
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import datetime
-from typing import Any, AsyncIterator
+from typing import Any
 
 import structlog
 
@@ -311,7 +312,7 @@ def _create_mcp_call_tool(
 
 
 @asynccontextmanager
-async def _open_session(descriptor: Any) -> AsyncIterator[Any]:
+async def _open_session(descriptor: Any) -> AsyncGenerator[Any, None]:
     """Open an MCP ClientSession for the given descriptor.
 
     This thin function is the monkeypatch seam for tests — replace it to
@@ -509,7 +510,7 @@ async def _run_with_session(
 
     # Apply endpoint allowlist
     config_pats = parse_config_allowlist(settings.ALLOW_ENDPOINTS_MCP)
-    header_pats = ctx.allow_endpoints or None
+    header_pats = ctx.allow_endpoints
 
     if config_pats is not None or header_pats is not None:
         total = len(tool_defs)

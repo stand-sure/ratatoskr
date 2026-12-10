@@ -114,8 +114,19 @@ def set_duckdb_semaphore(limit: int) -> None:
 
 
 def _connect_duckdb() -> duckdb.DuckDBPyConnection:
-    """Create a DuckDB in-memory connection."""
-    return duckdb.connect()
+    """Create a DuckDB in-memory connection.
+
+    TimeZone is pinned to UTC: DuckDB 2.x infers ISO strings with an offset
+    (e.g. ``...Z``) as TIMESTAMPTZ and renders them in the session TimeZone,
+    which otherwise defaults to the host's local zone.
+
+    Set via ``SET`` after connecting, not ``connect(config=...)``: the config
+    form is applied before the statically linked icu extension is loaded and
+    fails in the container (no home dir, read-only root filesystem).
+    """
+    conn = duckdb.connect()
+    conn.execute("SET TimeZone = 'UTC'")
+    return conn
 
 
 def _sandbox(conn: duckdb.DuckDBPyConnection) -> None:
@@ -308,7 +319,7 @@ async def truncate_for_context_async(
 
 
 _DDL_DML_RE = re.compile(
-    r"\b(?:CREATE|DROP|INSERT|UPDATE|DELETE|ALTER|TRUNCATE|ATTACH|DETACH|COPY|LOAD|INSTALL|EXPORT|IMPORT)\b",
+    r"\b(?:CREATE|DROP|INSERT|UPDATE|DELETE|ALTER|TRUNCATE|ATTACH|DETACH|COPY|LOAD|INSTALL|EXPORT|IMPORT|MERGE|CONNECT)\b",
     re.I,
 )
 

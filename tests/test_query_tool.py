@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import pytest_asyncio
 from fastmcp import FastMCP
+from fastmcp.tools import FunctionTool
 from mcp.types import ToolListChangedNotification
 
 from api_agent.context import MissingHeaderError, RequestContext
@@ -34,8 +35,8 @@ async def query_fn():
     mcp = FastMCP("test")
     register_query_tool(mcp)
     tool = await mcp.get_tool("_query")
-    assert tool is not None
-    return tool.fn  # type: ignore[unresolved-attribute]
+    assert isinstance(tool, FunctionTool)
+    return tool.fn
 
 
 # ---------------------------------------------------------------------------

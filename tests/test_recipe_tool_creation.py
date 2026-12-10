@@ -131,3 +131,10 @@ def test_create_params_model_unknown_type_defaults_to_str():
     # Still required
     with pytest.raises(ValidationError):
         ParamsModel()
+
+
+@pytest.mark.parametrize("pname", ["__base__", "__config__", "_private"])
+def test_create_params_model_rejects_underscore_param_names(pname):
+    """Leading-underscore names would collide with create_model's dunder kwargs."""
+    with pytest.raises(ValueError, match="leading underscore"):
+        create_params_model({pname: {"type": "str"}}, "Bad")
