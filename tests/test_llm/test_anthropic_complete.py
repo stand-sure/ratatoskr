@@ -1,7 +1,10 @@
 """Tests for AnthropicProvider.complete() — T019."""
 
+import json
 from unittest.mock import AsyncMock, MagicMock
 
+import anthropic
+import httpx2
 import pytest
 
 from api_agent.llm.anthropic_provider import AnthropicProvider
@@ -162,10 +165,12 @@ class TestAnthropicProviderComplete:
         provider.client.messages.create = mock_create  # type: ignore[invalid-assignment]
 
         messages = [{"role": "user", "content": "Hello"}]
-        await provider.complete(messages)
+        await provider.complete(messages, temperature=0.5)
 
         call_kwargs = mock_create.call_args[1]
         assert "system" not in call_kwargs
+        # SDK 2.x / API 2026-10-21 removed sampling params; never forward them
+        assert "temperature" not in call_kwargs
 
     @pytest.mark.asyncio
     async def test_usage_mapping(self):
@@ -219,3 +224,79 @@ class TestAnthropicProviderComplete:
 
         assert result.has_tool_calls
         assert result.tool_calls[0].arguments == {}
+
+
+class TestAnthropicSdk2Request:
+    """complete() against the real anthropic 2.x client (API version 2026-10-21).
+
+    The HTTP layer is stubbed with an httpx2 MockTransport so the SDK's own
+    method signature and request serialisation are exercised.
+    """
+
+    @staticmethod
+    def _provider_with_transport(captured: list[httpx2.Request]) -> AnthropicProvider:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            captured.append(request)
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "msg_01",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "claude-sonnet-4-20250514",
+                    "content": [
+                        {"type": "text", "text": "hi"},
+                        {
+                            "type": "tool_use",
+                            "id": "toolu_01",
+                            "name": "search",
+                            "input": {"q": "x"},
+                        },
+                    ],
+                    "stop_reason": "tool_use",
+                    "stop_sequence": None,
+                    "usage": {"input_tokens": 7, "output_tokens": 3},
+                },
+            )
+
+        provider = AnthropicProvider(model="claude-sonnet-4-20250514", api_key="test-key")
+        provider.client = provider.client.with_options(
+            http_client=anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)),
+            max_retries=0,
+        )
+        return provider
+
+    @pytest.mark.asyncio
+    async def test_sampling_params_not_sent(self):
+        """2026-10-21 rejects temperature/top_p/top_k with a 400, so never send them."""
+        captured: list[httpx2.Request] = []
+        provider = self._provider_with_transport(captured)
+
+        result = await provider.complete(
+            [{"role": "system", "content": "sys"}, {"role": "user", "content": "Hi"}],
+            tools=[{"name": "search", "description": "d", "input_schema": {"type": "object"}}],
+            temperature=0.5,
+        )
+
+        assert len(captured) == 1
+        body = json.loads(captured[0].content)
+        for param in ("temperature", "top_p", "top_k"):
+            assert param not in body
+        assert body["system"] == "sys"
+        assert body["max_tokens"] == 4096
+        assert result.content == "hi"
+        assert result.tool_calls[0].arguments == {"q": "x"}
+        assert result.usage == {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}
+
+    @pytest.mark.asyncio
+    async def test_sends_2026_api_version_and_bearer_auth(self):
+        """SDK 2.x sends anthropic-version 2026-10-21 and the key as a Bearer token."""
+        captured: list[httpx2.Request] = []
+        provider = self._provider_with_transport(captured)
+
+        await provider.complete([{"role": "user", "content": "Hi"}])
+
+        headers = captured[0].headers
+        assert headers["anthropic-version"] == "2026-10-21"
+        assert headers["authorization"] == "Bearer test-key"
+        assert "x-api-key" not in headers
