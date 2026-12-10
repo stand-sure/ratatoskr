@@ -503,7 +503,7 @@ async def _run_with_session(
 
     # Apply endpoint allowlist
     config_pats = parse_config_allowlist(settings.ALLOW_ENDPOINTS_MCP)
-    header_pats = ctx.allow_endpoints or None
+    header_pats = ctx.allow_endpoints
 
     if config_pats is not None or header_pats is not None:
         total = len(tool_defs)

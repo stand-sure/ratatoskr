@@ -553,7 +553,7 @@ async def _process_query_inner(question: str, ctx: RequestContext) -> dict[str, 
     # Fetch schema (protocol-specific) — with endpoint allowlist filtering
     config_pats = parse_config_allowlist(settings.ALLOW_ENDPOINTS_GRAPHQL)
     # Empty tuple (from X-Allow-Endpoints: []) treated as "no constraint" — not "block all"
-    header_pats = ctx.allow_endpoints or None
+    header_pats = ctx.allow_endpoints
     t_schema = time.monotonic()
     with trace_span("schema.fetch", {"protocol": "graphql"}):
         schema_result = await _fetch_schema_context(

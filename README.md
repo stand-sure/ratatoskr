@@ -344,7 +344,7 @@ uv run api-agent --provider openai-compat \
 | `X-Allow-Unsafe-Paths` | No       | Header string containing JSON array of `fnmatch` globs (`*`, `?`) for POST/PUT/DELETE/PATCH |
 | `X-Poll-Paths`         | No       | Header string containing JSON array of polling path patterns (enables poll tool) |
 | `X-Include-Result`     | No       | Include full uncapped `result` field in output             |
-| `X-Allow-Endpoints`    | No       | JSON array of glob patterns to restrict exposed endpoints  |
+| `X-Allow-Endpoints`    | No       | JSON array of glob patterns narrowing the endpoint allowlist (fails closed: `[]` or invalid blocks all) |
 
 #### Header value examples
 
@@ -461,7 +461,7 @@ Explicit env vars always override profile defaults (e.g., `BLOCK_PRIVATE_IPS=tru
 
 ## Endpoint Allowlisting
 
-Large APIs (500+ endpoints) can overwhelm LLM context. Endpoint allowlisting filters schemas **before the LLM sees them**, so agents only operate on permitted endpoints.
+Large APIs (500+ endpoints) can overwhelm LLM context, and agents should only reach what they are permitted to. Endpoint allowlisting does both: it filters schemas **before the LLM sees them**, and it is **enforced at call time** on every outbound path (the `_execute` tool, recipe tools and the agents' own calls), before any request is sent.
 
 ### Config (ops ceiling)
 
@@ -483,6 +483,8 @@ Clients send `X-Allow-Endpoints` as a JSON array of glob patterns:
 
 **Intersection semantics:** When both config and header are set, an endpoint must match a pattern from **each**. The header can only narrow the config ceiling, never widen it.
 
+**The header fails closed.** An absent or blank header means "no narrowing". An explicit empty list `[]`, invalid JSON, a non-list value, or a list containing any non-string entry **blocks every endpoint** for that request (and logs a warning).
+
 ### Match target format
 
 | Protocol | Format | Examples |
@@ -490,10 +492,14 @@ Clients send `X-Allow-Endpoints` as a JSON array of glob patterns:
 | REST     | `METHOD /path` | `GET /users/*`, `POST /search`, `* /api/v2/*` |
 | GraphQL  | `Query.fieldName` | `Query.users`, `Query.account*` |
 | gRPC     | `package.Service/Method` | `myapp.UserService/*`, `myapp.*/Get*` |
+| MCP      | `tool_name` | `read_*`, `list_files` |
+
+REST calls are matched on the concrete path (and on the OpenAPI template when every path parameter is a single segment). While an allowlist is active, paths with `.`/`..`/empty segments, encoded `.` `/` `\`, `?` or `#` are refused. GraphQL documents are parsed: every root field of every operation (through fragments and aliases) must be allowed, only `query` operations pass, and `__schema`/`__type` introspection is refused.
 
 ### Behavior
 
 - **No config + no header** = all endpoints exposed (default)
+- **Header is `[]` or invalid** = nothing exposed or callable for that request
 - **Allowlist active, some match** = agent sees only matching endpoints
 - **Allowlist active, none match** = clear error returned (agent does not run)
 - **`search_schema()`** operates on the filtered schema — blocked endpoints are invisible

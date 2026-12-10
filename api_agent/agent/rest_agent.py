@@ -550,7 +550,7 @@ async def process_rest_query(question: str, ctx: RequestContext) -> dict[str, An
         # Build spec filter from config + header allowlist
         config_pats = parse_config_allowlist(settings.ALLOW_ENDPOINTS_REST)
         # Empty tuple (from X-Allow-Endpoints: []) treated as "no constraint" — not "block all"
-        header_pats = ctx.allow_endpoints or None
+        header_pats = ctx.allow_endpoints
         spec_filter: Callable[[dict], dict] | None = None
         _filter_stats: dict[str, int] = {}  # captures total/allowed from inside closure
         if config_pats is not None or header_pats is not None:
