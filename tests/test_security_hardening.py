@@ -235,6 +235,22 @@ class TestSQLValidation:
         result = _validate_sql_readonly("VALUES (1)")
         assert result is not None
 
+    # DuckDB 2.0 added data-modifying CTEs and the quack CONNECT statement;
+    # the keyword blocklist must cover them even inside a WITH-prefixed query.
+    def test_cte_wrapped_merge_blocked(self):
+        result = _validate_sql_readonly(
+            "WITH x AS (MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DO NOTHING RETURNING *) "
+            "SELECT * FROM x"
+        )
+        assert result is not None
+
+    def test_cte_wrapped_connect_blocked(self):
+        result = _validate_sql_readonly("WITH x AS (CONNECT 'quack://evil:1') SELECT 1")
+        assert result is not None
+
+    def test_merge_and_connect_identifiers_with_suffix_allowed(self):
+        assert _validate_sql_readonly("SELECT merge_status, connect_id FROM t") is None
+
 
 class TestExecuteSQLBlocking:
     """Integration test: execute_sql should block DDL/DML."""
