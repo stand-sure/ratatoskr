@@ -1,10 +1,12 @@
 """API Agent MCP Server - Universal GraphQL/REST to MCP gateway."""
 
 import argparse
-import logging
+import asyncio
+import atexit
 import os
 from typing import Literal, cast
 
+import structlog
 import uvicorn
 from fastmcp import FastMCP
 from starlette.middleware import Middleware
@@ -13,14 +15,18 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .config import settings
+from .executor import _init_temp_file_limit
+from .logging import configure_logging
+from .metrics import init_metrics
 from .middleware import DynamicToolNamingMiddleware
+from .pool import pool
+from .shutdown import install_shutdown_signals, shutdown_cleanup
 from .tools import register_all_tools
 
-logging.basicConfig(
-    level=logging.DEBUG if settings.DEBUG else logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
-logger = logging.getLogger(__name__)
+_init_temp_file_limit()
+
+configure_logging(log_format=settings.LOG_FORMAT, debug=settings.DEBUG)
+logger = structlog.get_logger(__name__)
 
 SUPPORTED_PROVIDERS = ("openai", "anthropic", "openai-compat")
 
@@ -71,6 +77,13 @@ def parse_args() -> argparse.Namespace:
         help=f"MCP transport (default: {settings.TRANSPORT}).",
     )
     parser.add_argument(
+        "--profile",
+        choices=("local",),
+        default=None,
+        help="Configuration profile. 'local' enables local-dev defaults "
+        "(BLOCK_PRIVATE_IPS=false, LOG_FORMAT=console, SCHEMA_REDUCTION_ENABLED=false).",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         default=False,
@@ -100,6 +113,8 @@ def apply_cli_overrides(args: argparse.Namespace) -> None:
         os.environ["API_AGENT_HOST"] = args.host
     if args.transport:
         os.environ["API_AGENT_TRANSPORT"] = args.transport
+    if args.profile:
+        os.environ["API_AGENT_PROFILE"] = args.profile
     if args.debug:
         os.environ["API_AGENT_DEBUG"] = "true"
 
@@ -111,6 +126,8 @@ def create_app():
     mcp.add_middleware(DynamicToolNamingMiddleware())
 
     cors_origins = [o.strip() for o in settings.CORS_ALLOWED_ORIGINS.split(",")]
+    # CORS spec forbids credentials with wildcard origins
+    allow_credentials = "*" not in cors_origins
     middleware = [
         Middleware(
             CORSMiddleware,  # type: ignore[arg-type]  # Starlette middleware typing
@@ -123,7 +140,7 @@ def create_app():
                 "MCP-Session-Id",
                 "mcp-protocol-version",
             ],
-            allow_credentials=True,
+            allow_credentials=allow_credentials,
             max_age=600,
         ),
     ]
@@ -132,9 +149,91 @@ def create_app():
     app = mcp.http_app(middleware=middleware, transport=transport)
 
     async def health(request):
+        """Liveness probe — confirms process is alive and responding."""
         return JSONResponse({"status": "ok"})
 
+    async def ready(request):
+        """Readiness probe — confirms server is configured and can accept traffic."""
+        from .config import get_settings
+
+        checks = {"config": "ok"}
+        try:
+            s = get_settings()
+            # openai-compat providers (Ollama, LM Studio, vLLM) don't require API keys
+            if not s.API_KEY and s.PROVIDER.lower() != "openai-compat":
+                checks["config"] = "no API key configured"
+        except Exception as exc:
+            checks["config"] = str(exc)
+
+        all_ok = all(v == "ok" for v in checks.values())
+        return JSONResponse(
+            {"status": "ready" if all_ok else "not_ready", "checks": checks},
+            status_code=200 if all_ok else 503,
+        )
+
     app.router.routes.append(Route("/health", health, methods=["GET"]))
+    app.router.routes.append(Route("/ready", ready, methods=["GET"]))
+
+    # Optional Prometheus /metrics endpoint
+    prometheus_ok = init_metrics()
+    if prometheus_ok:
+        try:
+            from prometheus_client import (  # type: ignore[unresolved-import]
+                CONTENT_TYPE_LATEST,
+                generate_latest,
+            )
+            from starlette.responses import Response
+
+            async def metrics_endpoint(request):
+                return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+            app.router.routes.append(Route("/metrics", metrics_endpoint, methods=["GET"]))
+            logger.info("prometheus_metrics_enabled", path="/metrics")
+        except ImportError:
+            pass
+
+    _shutdown_event = asyncio.Event()
+
+    async def startup():
+        loop = asyncio.get_running_loop()
+        install_shutdown_signals(loop, _shutdown_event, lambda: shutdown_cleanup(pool))
+
+        # Load pre-configured schemas into SCHEMA_STORE before accepting connections
+        try:
+            from .schema.startup import load_configured_schemas
+
+            schema_count = await load_configured_schemas()
+            if schema_count:
+                logger.info("schema_store_loaded", count=schema_count)
+        except Exception:
+            logger.warning("schema_store_startup_failed", exc_info=True)
+
+        # Load persisted recipes into the store before accepting connections
+        try:
+            from .recipe.store import init_recipe_store
+
+            count = await init_recipe_store()
+            if count:
+                logger.info("recipe_persistence_loaded", count=count)
+        except Exception:
+            logger.warning("recipe_persistence_startup_failed", exc_info=True)
+
+    async def shutdown():
+        await shutdown_cleanup(pool)
+
+    app.add_event_handler("startup", startup)
+    app.add_event_handler("shutdown", shutdown)
+
+    def _sync_cleanup():
+        try:
+            loop = asyncio.new_event_loop()
+            loop.run_until_complete(shutdown_cleanup(pool))
+            loop.close()
+        except Exception:
+            pass
+
+    atexit.register(_sync_cleanup)
+
     return app
 
 
@@ -151,11 +250,25 @@ def main():
     port = reloaded.PORT
 
     if reloaded.DEBUG:
-        logging.getLogger().setLevel(logging.DEBUG)
+        configure_logging(log_format=reloaded.LOG_FORMAT, debug=reloaded.DEBUG)
 
-    logger.info(f"Starting API Agent on {host}:{port}")
-    logger.info(f"Provider: {reloaded.PROVIDER} | Model: {reloaded.MODEL_NAME or '(default)'}")
-    logger.info("Endpoint config via headers: X-Target-URL, X-API-Type, X-Target-Headers")
+    # Log profile overrides (U-1)
+    from .config import _profile_overrides
+
+    if _profile_overrides:
+        logger.info(
+            "profile_applied",
+            profile=reloaded.PROFILE,
+            overrides=", ".join(_profile_overrides),
+        )
+
+    logger.info("server_starting", host=host, port=port)
+    logger.info(
+        "provider_config",
+        provider=reloaded.PROVIDER,
+        model=reloaded.MODEL_NAME or "(default)",
+    )
+    logger.info("header_config", headers="X-Target-URL, X-API-Type, X-Target-Headers")
     uvicorn.run(create_app(), host=host, port=port, log_level="info")
 
 

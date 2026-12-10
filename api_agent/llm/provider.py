@@ -4,26 +4,35 @@ from __future__ import annotations
 
 import inspect
 import json
-import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable
 
+import structlog
+
+from ..exceptions import APIAgentError
 from .types import LLMResponse, ToolCall, ToolDefinition, ToolResult
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
+
+# Sentinel object for direct-return signaling.  Compared by identity (``is``),
+# not equality, so it can never collide with legitimate LLM output text.
+DIRECT_RETURN: object = object()
 
 
 @dataclass
 class RunResult:
     """Result of a tool-calling loop run."""
 
-    final_output: str | None
+    final_output: str | object | None
     tool_results: list[ToolResult]
     turns_used: int
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
 
 
-class MaxTurnsExceeded(Exception):
+class MaxTurnsExceeded(APIAgentError):
     """Raised when the tool-calling loop exceeds max_turns."""
 
     def __init__(self, turns: int, last_result: RunResult):
@@ -35,10 +44,13 @@ class MaxTurnsExceeded(Exception):
 class LLMProvider(ABC):
     """Abstract LLM provider. Subclasses implement complete(); the tool loop is shared."""
 
-    def __init__(self, model: str, api_key: str, base_url: str | None = None):
+    def __init__(
+        self, model: str, api_key: str, base_url: str | None = None, provider_name: str = "unknown"
+    ):
         self.model = model
         self.api_key = api_key
         self.base_url = base_url
+        self.provider_name = provider_name
 
     @abstractmethod
     async def complete(
@@ -60,14 +72,24 @@ class LLMProvider(ABC):
     def format_tool_results(
         self, tool_results: list[ToolResult], messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Append tool results to message list in provider-specific format."""
+        """Append tool results to message list in provider-specific format.
+
+        Contract: implementations MUST return the ``messages`` list (mutated
+        in-place).  Callers MUST use the return value, not rely on mutation
+        alone, so that a future implementation may return a *new* list.
+        """
         ...
 
     @abstractmethod
     def format_assistant_tool_calls(
         self, response: LLMResponse, messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Append assistant's tool-call message to the message list."""
+        """Append assistant's tool-call message to the message list.
+
+        Contract: implementations MUST return the ``messages`` list (mutated
+        in-place).  Callers MUST use the return value, not rely on mutation
+        alone, so that a future implementation may return a *new* list.
+        """
         ...
 
     async def run_tool_loop(
@@ -102,6 +124,16 @@ class LLMProvider(ABC):
 
         all_tool_results: list[ToolResult] = []
         turns = 0
+        prompt_tokens_acc = 0
+        completion_tokens_acc = 0
+        total_tokens_acc = 0
+
+        def _accumulate_usage(resp: LLMResponse) -> None:
+            nonlocal prompt_tokens_acc, completion_tokens_acc, total_tokens_acc
+            if resp.usage:
+                prompt_tokens_acc += resp.usage.get("prompt_tokens", 0)
+                completion_tokens_acc += resp.usage.get("completion_tokens", 0)
+                total_tokens_acc += resp.usage.get("total_tokens", 0)
 
         while turns < max_turns:
             turns += 1
@@ -113,12 +145,16 @@ class LLMProvider(ABC):
             response = await self.complete(
                 messages, tools=formatted_tools, temperature=temperature, max_tokens=max_tokens
             )
+            _accumulate_usage(response)
 
             if not response.has_tool_calls:
                 return RunResult(
                     final_output=response.content,
                     tool_results=all_tool_results,
                     turns_used=turns,
+                    prompt_tokens=prompt_tokens_acc,
+                    completion_tokens=completion_tokens_acc,
+                    total_tokens=total_tokens_acc,
                 )
 
             # Append assistant message with tool calls
@@ -131,9 +167,12 @@ class LLMProvider(ABC):
             # Check early stop
             if should_stop and should_stop(turn_results):
                 return RunResult(
-                    final_output="__DIRECT_RETURN__",
+                    final_output=DIRECT_RETURN,
                     tool_results=all_tool_results,
                     turns_used=turns,
+                    prompt_tokens=prompt_tokens_acc,
+                    completion_tokens=completion_tokens_acc,
+                    total_tokens=total_tokens_acc,
                 )
 
             # Append tool results
@@ -145,12 +184,13 @@ class LLMProvider(ABC):
                 final_output=None,
                 tool_results=all_tool_results,
                 turns_used=turns,
+                prompt_tokens=prompt_tokens_acc,
+                completion_tokens=completion_tokens_acc,
+                total_tokens=total_tokens_acc,
             ),
         )
 
-    def _build_initial_messages(
-        self, instructions: str, user_message: str
-    ) -> list[dict[str, Any]]:
+    def _build_initial_messages(self, instructions: str, user_message: str) -> list[dict[str, Any]]:
         """Build initial message list. Override for providers with different system message handling."""
         return [
             {"role": "system", "content": instructions},
@@ -184,7 +224,7 @@ class LLMProvider(ABC):
 
                 content = result if isinstance(result, str) else json.dumps(result)
             except Exception as e:
-                logger.exception(f"Tool {tc.name} failed")
+                logger.exception("tool_execution_failed", tool=tc.name)
                 content = json.dumps({"error": str(e)})
 
             results.append(ToolResult(tool_call_id=tc.id, name=tc.name, content=content))

@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import json
-import logging
 import re
 from contextvars import ContextVar
 from typing import Any
 
+import structlog
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ..config import settings
-from ..executor import execute_sql, truncate_for_context
+from ..executor import execute_sql, truncate_for_context_async
 from .extractor import extract_recipe
-from .store import RECIPE_STORE, render_text_template, sha256_hex
+from .store import RECIPE_STORE, render_sql_safe, sha256_hex
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 # Mapping from recipe param type names to JSON Schema type names
 _JSON_TYPE_NAMES = {"str": "string", "int": "integer", "float": "number", "bool": "boolean"}
@@ -81,6 +81,14 @@ def _recipes_equivalent(existing: dict[str, Any], candidate: dict[str, Any], api
                 c_step.get("query_template")
             ):
                 return False
+        elif api_type == "grpc":
+            for key in ("method", "request"):
+                if _normalize_ws_value(e_step.get(key)) != _normalize_ws_value(c_step.get(key)):
+                    return False
+        elif api_type == "mcp":
+            for key in ("tool_name", "arguments"):
+                if _normalize_ws_value(e_step.get(key)) != _normalize_ws_value(c_step.get(key)):
+                    return False
         else:
             for key in ("method", "path", "path_params", "query_params", "body"):
                 if e_step.get(key) != c_step.get(key):
@@ -105,7 +113,7 @@ async def maybe_extract_and_save_recipe(
     """Extract and save recipe if conditions met.
 
     Args:
-        api_type: "graphql" or "rest"
+        api_type: "graphql", "rest", "grpc", or "mcp"
         api_id: API identifier for recipe storage
         question: Original user question
         steps: API call steps from agent execution
@@ -116,14 +124,14 @@ async def maybe_extract_and_save_recipe(
     if not settings.ENABLE_RECIPES:
         return
     if skip_condition:
-        logger.info("Skipping recipe extraction (skip condition)")
+        logger.info("recipe_extraction_skipped", reason="skip_condition")
         return
     if not (steps and raw_schema):
         return
 
     try:
         schema_hash = sha256_hex(raw_schema)
-        existing_recipes = RECIPE_STORE.list_recipes(api_id=api_id, schema_hash=schema_hash)
+        existing_recipes = await RECIPE_STORE.list_recipes(api_id=api_id, schema_hash=schema_hash)
         recipe = await extract_recipe(
             api_type=api_type,
             question=question,
@@ -132,27 +140,30 @@ async def maybe_extract_and_save_recipe(
             existing_recipes=existing_recipes,
         )
         if recipe:
-            # Skip if recipe already exists (same steps/sql/params)
-            for existing in existing_recipes:
-                if _recipes_equivalent(existing, recipe, api_type):
-                    return
-
             # Ensure tool_name does not collide with existing recipes
             seen: set[str] = {r["tool_name"] for r in existing_recipes if r.get("tool_name")}
             recipe["tool_name"] = deduplicate_tool_name(
                 recipe.get("tool_name", ""), seen_names=seen, max_len=40
             )
             tool_name = recipe.get("tool_name", "")
-            recipe_id = RECIPE_STORE.save_recipe(
+
+            # Atomic check-and-insert: holds lock across equivalence check + save
+            # to prevent TOCTOU race where two concurrent requests both insert.
+            def _equiv_checker(existing_recipe: dict, candidate: dict) -> bool:
+                return _recipes_equivalent(existing_recipe, candidate, api_type)
+
+            recipe_id = await RECIPE_STORE.save_recipe_if_unique(
                 api_id=api_id,
                 schema_hash=schema_hash,
                 question=question,
                 recipe=recipe,
                 tool_name=tool_name,
+                equivalence_checker=_equiv_checker,
             )
-            mark_recipe_changed(recipe_id)
+            if recipe_id is not None:
+                mark_recipe_changed(recipe_id)
     except Exception:
-        logger.exception("Recipe extraction failed")
+        logger.exception("recipe_extraction_failed")
 
 
 # Shared ContextVar for direct return signaling
@@ -167,15 +178,7 @@ def _set_return_directly() -> None:
         pass
 
 
-def _tools_to_final_output() -> bool:
-    """Check if any tool requested direct return (skip LLM processing).
-
-    Returns True if the return-directly flag has been set.
-    """
-    try:
-        return bool(_return_directly_flag.get())
-    except LookupError:
-        return False
+# _tools_to_final_output removed — replaced by should_stop callbacks in provider.run_tool_loop()
 
 
 def build_recipe_docstring(
@@ -191,6 +194,10 @@ def build_recipe_docstring(
         count = len(steps)
         if api_type == "graphql":
             parts.append(f"{count} GraphQL quer{'ies' if count > 1 else 'y'}")
+        elif api_type == "grpc":
+            parts.append(f"{count} gRPC call{'s' if count > 1 else ''}")
+        elif api_type == "mcp":
+            parts.append(f"{count} MCP tool call{'s' if count > 1 else ''}")
         else:
             parts.append(f"{count} API call{'s' if count > 1 else ''}")
     if sql_steps:
@@ -201,7 +208,9 @@ def build_recipe_docstring(
     if params_spec:
         param_lines = []
         for pname, spec in params_spec.items():
-            ptype = _JSON_TYPE_NAMES.get(spec.get("type", "str") if isinstance(spec, dict) else "str", "string")
+            ptype = _JSON_TYPE_NAMES.get(
+                spec.get("type", "str") if isinstance(spec, dict) else "str", "string"
+            )
             example = spec.get("default") if isinstance(spec, dict) else None
             hint = f" (e.g. {example})" if example is not None else ""
             param_lines.append(f"  {pname}: {ptype} REQUIRED{hint}")
@@ -231,8 +240,13 @@ def create_params_model(pspec: dict[str, Any], tname: str):
     return create_model(f"{tname}_Params", __base__=StrictBase, **field_defs)
 
 
-def deduplicate_tool_name(base_name: str, seen_names: set[str], max_len: int = 40) -> str:
-    """Ensure unique tool name within length limit."""
+def deduplicate_tool_name(
+    base_name: str, seen_names: set[str], max_len: int = 40, max_attempts: int = 100
+) -> str:
+    """Ensure unique tool name within length limit.
+
+    Raises ValueError if no unique name can be found within *max_attempts*.
+    """
     base = re.sub(r"[^a-z0-9_]", "", base_name)[:max_len]
     if not base or not re.match(r"^[a-z][a-z0-9_]*$", base):
         base = "recipe"
@@ -241,15 +255,17 @@ def deduplicate_tool_name(base_name: str, seen_names: set[str], max_len: int = 4
         seen_names.add(base)
         return base
 
-    counter = 2
-    while True:
+    for counter in range(2, 2 + max_attempts):
         suffix = f"_{counter}"
         trimmed = base[: max_len - len(suffix)]
         candidate = f"{trimmed}{suffix}"
         if candidate not in seen_names:
             seen_names.add(candidate)
             return candidate
-        counter += 1
+
+    raise ValueError(
+        f"deduplicate_tool_name: max attempts ({max_attempts}) exhausted for base '{base}'"
+    )
 
 
 def _execute_sql_steps(
@@ -269,7 +285,7 @@ def _execute_sql_steps(
                 json.dumps({"success": False, "error": "invalid sql_steps"}, indent=2),
             )
 
-        sql = render_text_template(sql_tmpl, params)
+        sql = render_sql_safe(sql_tmpl, params)
         res = execute_sql(results, sql)
         executed_sql.append(sql)
 
@@ -284,7 +300,7 @@ def _execute_sql_steps(
     return True, executed_sql, ""
 
 
-def format_recipe_response(
+async def format_recipe_response(
     last_result_var: ContextVar[list[Any]],
     executed_items: list[Any],
     executed_sql: list[str],
@@ -298,7 +314,7 @@ def format_recipe_response(
 
     base = {"success": True, item_key: executed_items, "executed_sql": executed_sql}
     if isinstance(last_rows, list):
-        base.update(truncate_for_context(last_rows, "sql_result"))
+        base.update(await truncate_for_context_async(last_rows, "sql_result"))
     return json.dumps(base, indent=2)
 
 
@@ -330,6 +346,10 @@ def build_api_id(ctx, api_type: str, base_url: str = "") -> str:
     """Build api_id string for recipe matching."""
     if api_type == "graphql":
         return f"graphql:{ctx.target_url}"
+    if api_type == "grpc":
+        return f"grpc:{ctx.target_url}"
+    if api_type == "mcp":
+        return f"mcp:{ctx.target_url}"
     return f"rest:{ctx.target_url}|{base_url}"
 
 
@@ -362,7 +382,7 @@ def _steps_summary(steps: list, sql_steps: list) -> str:
     return " + ".join(parts) if parts else "no steps"
 
 
-def search_recipes(
+async def search_recipes(
     api_id: str,
     raw_schema: str,
     question: str,
@@ -383,7 +403,7 @@ def search_recipes(
         return [], ""
 
     schema_hash = sha256_hex(raw_schema)
-    suggestions = RECIPE_STORE.suggest_recipes(
+    suggestions = await RECIPE_STORE.suggest_recipes(
         api_id=api_id,
         schema_hash=schema_hash,
         question=question,
@@ -394,14 +414,14 @@ def search_recipes(
 
     # Enrich with recipe params for display
     for s in suggestions:
-        recipe = RECIPE_STORE.get_recipe(s["recipe_id"])
+        recipe = await RECIPE_STORE.get_recipe(s["recipe_id"])
         if recipe:
             s["params"] = recipe.get("params", {})
 
-    return suggestions, build_recipe_context(suggestions)
+    return suggestions, await build_recipe_context(suggestions)
 
 
-def build_recipe_context(suggestions: list[dict[str, Any]]) -> str:
+async def build_recipe_context(suggestions: list[dict[str, Any]]) -> str:
     """Build recipe context for system prompt."""
     if not suggestions:
         return ""
@@ -409,7 +429,7 @@ def build_recipe_context(suggestions: list[dict[str, Any]]) -> str:
     lines = ["\n<recipes>", "Available recipe tools (sorted by relevance):"]
 
     for idx, s in enumerate(suggestions, 1):
-        recipe = RECIPE_STORE.get_recipe(s["recipe_id"])
+        recipe = await RECIPE_STORE.get_recipe(s["recipe_id"])
         if not recipe:
             continue
 
@@ -440,11 +460,22 @@ def build_recipe_context(suggestions: list[dict[str, Any]]) -> str:
 
 
 def error_json(msg: str) -> str:
-    """Build JSON error response."""
+    """Build JSON error response for tool-level results.
+
+    Convention — two error shapes coexist in the codebase:
+
+    * **Tool-level** (this function): ``{"success": bool, "error": str}``
+      Consumed by the LLM agent during its tool loop.  Used by graphql_query,
+      rest_call, sql_query, grpc_call, and recipe step executors.
+
+    * **Agent-level** (OrchestrationResult): ``{"ok": bool, "error": str, "data": ..., "result": ...}``
+      Consumed by the MCP client (end user / application).  Built in
+      ``orchestrator.py`` and returned from ``process_*_query`` functions.
+    """
     return json.dumps({"success": False, "error": msg}, indent=2)
 
 
-def validate_and_prepare_recipe(
+async def validate_and_prepare_recipe(
     recipe_id: str,
     params_json: str,
     raw_schema_var: ContextVar[str],
@@ -457,7 +488,7 @@ def validate_and_prepare_recipe(
     if not raw_schema:
         return None, None, error_json("schema not loaded")
 
-    recipe = RECIPE_STORE.get_recipe(recipe_id)
+    recipe = await RECIPE_STORE.get_recipe(recipe_id)
     if not recipe:
         return None, None, error_json(f"recipe not found: {recipe_id}")
 

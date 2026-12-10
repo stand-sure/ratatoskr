@@ -2,15 +2,22 @@
 
 from typing import Annotated
 
+import structlog
 from fastmcp import FastMCP
 from fastmcp.server.context import Context
+from mcp.types import ToolListChangedNotification
 from pydantic import Field
 
 from ..agent.graphql_agent import process_query
+from ..agent.grpc_agent import process_grpc_query
+from ..agent.mcp_agent import process_mcp_query
 from ..agent.rest_agent import process_rest_query
 from ..context import MissingHeaderError, get_request_context
+from ..llm.toon_encoder import maybe_toon_encode_response
 from ..recipe import consume_recipe_changes, reset_recipe_change_flag
 from ..utils.csv import to_csv
+
+logger = structlog.get_logger(__name__)
 
 
 def _build_response(result: dict, calls_key: str, ctx) -> dict:
@@ -53,21 +60,27 @@ Returns answer and the queries/calls made (reusable with execute tool).""",
 
         if req_ctx.api_type == "graphql":
             result = await process_query(question, req_ctx)
+        elif req_ctx.api_type == "grpc":
+            result = await process_grpc_query(question, req_ctx)
+        elif req_ctx.api_type == "mcp":
+            result = await process_mcp_query(question, req_ctx)
         else:
             result = await process_rest_query(question, req_ctx)
 
         # Notify clients if recipes changed
         if ctx and consume_recipe_changes():
             try:
-                await ctx.send_tool_list_changed()
+                await ctx.send_notification(ToolListChangedNotification())
             except Exception:
-                pass
+                logger.debug("tool_list_notification_failed", exc_info=True)
 
         # Direct return: just CSV, no wrapper
         if result.get("result") is not None and result.get("data") is None:
             return to_csv(result["result"])
 
-        calls_key = "queries" if req_ctx.api_type == "graphql" else "api_calls"
+        calls_key_map = {"graphql": "queries", "grpc": "rpc_calls", "mcp": "mcp_calls"}
+        calls_key = calls_key_map.get(req_ctx.api_type, "api_calls")
         response = _build_response(result, calls_key, req_ctx)
 
+        maybe_toon_encode_response(response, req_ctx.output_format)
         return response

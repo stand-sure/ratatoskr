@@ -14,12 +14,21 @@ from .types import LLMResponse, ToolCall, ToolDefinition, ToolResult
 class OpenAIProvider(LLMProvider):
     """OpenAI chat completions provider."""
 
-    def __init__(self, model: str, api_key: str, base_url: str | None = None):
-        super().__init__(model, api_key, base_url)
-        self.client = AsyncOpenAI(
-            api_key=api_key,
-            base_url=base_url or "https://api.openai.com/v1",
-        )
+    def __init__(
+        self,
+        model: str,
+        api_key: str,
+        base_url: str | None = None,
+        timeout: float | None = None,
+    ):
+        super().__init__(model, api_key, base_url, provider_name="openai")
+        kwargs: dict[str, Any] = {
+            "api_key": api_key,
+            "base_url": base_url or "https://api.openai.com/v1",
+        }
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        self.client = AsyncOpenAI(**kwargs)
 
     async def complete(
         self,
@@ -48,16 +57,17 @@ class OpenAIProvider(LLMProvider):
                     args = json.loads(tc.function.arguments)
                 except json.JSONDecodeError:
                     args = {}
-                tool_calls.append(
-                    ToolCall(id=tc.id, name=tc.function.name, arguments=args)
-                )
+                tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
 
         usage = None
         if response.usage:
+            prompt_tokens = response.usage.prompt_tokens or 0
+            completion_tokens = response.usage.completion_tokens or 0
+            total_tokens = response.usage.total_tokens or (prompt_tokens + completion_tokens)
             usage = {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
             }
 
         return LLMResponse(

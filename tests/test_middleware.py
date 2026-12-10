@@ -190,7 +190,7 @@ class TestRecipeToolListing:
             ],
             "sql_steps": [],
         }
-        store.save_recipe(
+        await store.save_recipe(
             api_id=api_id,
             schema_hash=schema_hash,
             question="List users reporting to manager",
@@ -252,7 +252,7 @@ class TestRecipeToolSchema:
             "steps": [{"kind": "graphql", "name": "users", "query_template": "{ users { id } }"}],
             "sql_steps": [],
         }
-        store.save_recipe(
+        await store.save_recipe(
             api_id=api_id,
             schema_hash=schema_hash,
             question="List users",
@@ -317,7 +317,7 @@ class TestRecipeToolSchema:
             "steps": [{"kind": "graphql", "name": "users", "query_template": "{ users { id } }"}],
             "sql_steps": [],
         }
-        store.save_recipe(
+        await store.save_recipe(
             api_id=api_id,
             schema_hash=schema_hash,
             question="List users",
@@ -385,9 +385,7 @@ class TestRecipeToolErrors:
             return None
 
         # Non-dict arguments should raise ValidationError
-        message = mt.CallToolRequestParams.model_construct(
-            name="r_test", arguments="not_a_dict"
-        )
+        message = mt.CallToolRequestParams.model_construct(name="r_test", arguments="not_a_dict")
         context = MiddlewareContext(message=message)
 
         with patch("api_agent.middleware.get_http_headers") as mock_headers:

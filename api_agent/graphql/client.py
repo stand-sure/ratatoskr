@@ -1,15 +1,24 @@
 """GraphQL client."""
 
-import logging
 import re
 from typing import Any
 
 import httpx
+import structlog
 
-logger = logging.getLogger(__name__)
+from ..pool import pool
+
+logger = structlog.get_logger(__name__)
 
 # Block mutations (read-only mode)
 _MUTATION_PATTERN = re.compile(r"^\s*mutation\b", re.IGNORECASE | re.MULTILINE)
+_COMMENT_RE = re.compile(r"#[^\n]*")
+
+
+def _is_mutation(query: str) -> bool:
+    """Check if a GraphQL query is a mutation, stripping comments first."""
+    stripped = _COMMENT_RE.sub("", query)
+    return bool(_MUTATION_PATTERN.search(stripped))
 
 
 async def execute_query(
@@ -33,7 +42,7 @@ async def execute_query(
         return {"success": False, "error": "No endpoint provided"}
 
     # Block mutations
-    if _MUTATION_PATTERN.search(query):
+    if _is_mutation(query):
         return {"success": False, "error": "Mutations are not allowed (read-only mode)"}
 
     request_headers = {"Content-Type": "application/json"}
@@ -44,20 +53,24 @@ async def execute_query(
     if variables:
         payload["variables"] = variables
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        try:
-            resp = await client.post(
-                endpoint,
-                json=payload,
-                headers=request_headers,
-            )
-            resp.raise_for_status()
-            result = resp.json()
-            if "errors" in result:
-                return {"success": False, "error": result["errors"]}
-            return {"success": True, "data": result.get("data", {})}
-        except httpx.HTTPStatusError as e:
-            return {"success": False, "error": f"HTTP {e.response.status_code}"}
-        except Exception as e:
-            logger.exception("GraphQL error")
-            return {"success": False, "error": str(e)}
+    client = await pool.get_http_client(endpoint)
+    try:
+        resp = await client.post(
+            endpoint,
+            json=payload,
+            headers=request_headers,
+        )
+        resp.raise_for_status()
+        result = resp.json()
+        if "errors" in result:
+            data = result.get("data")
+            if data is not None:
+                # Partial success: return both data and errors (per GraphQL spec)
+                return {"success": True, "data": data, "errors": result["errors"]}
+            return {"success": False, "error": result["errors"]}
+        return {"success": True, "data": result.get("data", {})}
+    except httpx.HTTPStatusError as e:
+        return {"success": False, "error": f"HTTP {e.response.status_code}"}
+    except Exception as e:
+        logger.exception("graphql_error")
+        return {"success": False, "error": str(e)}

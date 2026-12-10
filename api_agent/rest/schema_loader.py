@@ -1,15 +1,17 @@
 """OpenAPI 3.x spec loader and compact schema context builder."""
 
 import json
-import logging
+from collections.abc import Callable
 from typing import Any
 
-import httpx
+import structlog
 import yaml
 
-from ..config import settings
+from ..pool import pool
+from ..sanitize import sanitize_schema_text
+from ..schema.spec_cache import SCHEMA_STORE
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 
 async def load_openapi_spec(
@@ -28,13 +30,19 @@ async def load_openapi_spec(
     if not spec_url:
         return {}
 
+    # Check pre-loaded schema store first (startup-time load, no HTTP)
+    preloaded = SCHEMA_STORE.get(spec_url)
+    if preloaded is not None and isinstance(preloaded, dict):
+        logger.debug("openapi_spec_from_store", url=spec_url)
+        return preloaded
+
     request_headers = dict(headers) if headers else {}
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.get(spec_url, headers=request_headers)
-            resp.raise_for_status()
-            raw = resp.text
+        client = await pool.get_http_client(spec_url)
+        resp = await client.get(spec_url, headers=request_headers)
+        resp.raise_for_status()
+        raw = resp.text
 
         # Parse JSON or YAML
         if raw.strip().startswith("{"):
@@ -43,19 +51,19 @@ async def load_openapi_spec(
             spec = yaml.safe_load(raw)
 
         if not isinstance(spec, dict):
-            logger.warning("OpenAPI spec root is not an object")
+            logger.warning("openapi_spec_invalid_root")
             return {}
 
         # Validate OpenAPI 3.x
         openapi_version = spec.get("openapi", "")
         if not isinstance(openapi_version, str) or not openapi_version.startswith("3."):
-            logger.warning(f"Unsupported OpenAPI version: {openapi_version}, expected 3.x")
+            logger.warning("openapi_unsupported_version", version=openapi_version)
             return {}
 
         return spec
 
-    except Exception as e:
-        logger.exception(f"Failed to load OpenAPI spec: {e}")
+    except Exception:
+        logger.exception("openapi_spec_load_failed")
         return {}
 
 
@@ -74,7 +82,8 @@ def get_base_url_from_spec(spec: dict[str, Any], spec_url: str = "") -> str:
         from urllib.parse import urlparse
 
         parsed = urlparse(spec_url)
-        return f"{parsed.scheme}://{parsed.netloc}"
+        if parsed.scheme and parsed.netloc:
+            return f"{parsed.scheme}://{parsed.netloc}"
 
     return ""
 
@@ -296,6 +305,7 @@ def build_schema_context(spec: dict[str, Any]) -> str:
             summary = op.get("description") or op.get("summary") or op.get("operationId", "")
             if not isinstance(summary, str):
                 summary = ""
+            summary = sanitize_schema_text(summary) if summary else ""
 
             desc = f"  # {summary}" if summary else ""
             lines.append(f"{method.upper()} {path}({param_str}) -> {response_type}{desc}")
@@ -336,40 +346,42 @@ def build_schema_context(spec: dict[str, Any]) -> str:
 async def fetch_schema_context(
     spec_url: str,
     headers: dict[str, str] | None = None,
+    spec_filter: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    question: str = "",
 ) -> tuple[str, str, str]:
     """Fetch and build schema context.
 
     Args:
         spec_url: URL to OpenAPI spec
         headers: Optional auth headers
+        spec_filter: Optional filter to apply to spec before building DSL
+            (used by endpoint allowlist to remove non-allowed paths)
+        question: Unused (kept for backward compatibility; reduction now in orchestrator)
 
     Returns:
-        Tuple of (truncated_context, base_url, raw_spec_json)
+        Tuple of (unreduced_context, base_url, raw_spec_json)
     """
+    _ = question  # kept for backward compatibility; reduction now in orchestrator
     spec = await load_openapi_spec(spec_url, headers)
     if not spec:
         return "", "", ""
 
-    # Raw spec JSON for grep-like search (preserves all info)
+    # Apply endpoint allowlist filter (if configured)
+    if spec_filter is not None:
+        spec = spec_filter(spec)
+
+    # Raw spec JSON for grep-like search (preserves all info — FILTERED)
     try:
         raw_spec_json = json.dumps(spec, indent=2)
     except TypeError:
         raw_spec_json = json.dumps(spec, indent=2, default=str)
 
-    # Build DSL for LLM context
+    # Build DSL for LLM context (from FILTERED spec)
     try:
         dsl_context = build_schema_context(spec)
     except Exception:
-        logger.exception("Failed to build OpenAPI schema context")
+        logger.exception("openapi_schema_context_failed")
         dsl_context = ""
     base_url = get_base_url_from_spec(spec, spec_url)
 
-    # Truncate DSL if too large
-    context = dsl_context
-    if len(context) > settings.MAX_SCHEMA_CHARS:
-        context = (
-            context[: settings.MAX_SCHEMA_CHARS]
-            + "\n[SCHEMA TRUNCATED - use search_schema() to explore]"
-        )
-
-    return context, base_url, raw_spec_json
+    return dsl_context, base_url, raw_spec_json

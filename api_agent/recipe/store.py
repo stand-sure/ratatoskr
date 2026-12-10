@@ -2,29 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
-import logging
 import re
-import threading
 import time
 import uuid
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, Callable
 
+import structlog
+
+if TYPE_CHECKING:
+    from .backend import RecipeBackend
 from rapidfuzz import fuzz
 
 from ..config import settings
 from .naming import sanitize_tool_name
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 
 def _log_recipe(msg: str) -> None:
     """Log recipe activity only in debug mode."""
     if settings.DEBUG:
-        logger.info(f"[Recipe] {msg}")
+        logger.debug("recipe_trace", detail=msg)
 
 
 def sha256_hex(text: str) -> str:
@@ -48,7 +51,10 @@ def normalize_ws(text: str) -> str:
 
 
 def render_text_template(template: str, params: dict[str, Any]) -> str:
-    """Render {{param}} placeholders using raw string insertion (template carries quoting)."""
+    """Render {{param}} placeholders using raw string insertion (template carries quoting).
+
+    Parameter values containing '{{' are rejected to prevent template injection.
+    """
 
     def _as_text(v: Any) -> str:
         if isinstance(v, bool):
@@ -61,7 +67,65 @@ def render_text_template(template: str, params: dict[str, Any]) -> str:
         name = m.group(1)
         if name not in params:
             raise KeyError(f"missing param: {name}")
-        return _as_text(params[name])
+        text = _as_text(params[name])
+        if "{{" in text:
+            raise ValueError(
+                "parameter '" + name + "' contains template syntax '{{' which is not allowed"
+            )
+        return text
+
+    return _PLACEHOLDER_RE.sub(repl, template)
+
+
+def render_sql_safe(template: str, params: dict[str, Any]) -> str:
+    """Render {{param}} placeholders with SQL-safe escaping.
+
+    Unlike render_text_template(), this escapes string values to prevent
+    SQL injection. Use for recipe SQL steps only (not GraphQL/gRPC templates).
+
+    Escaping:
+    - Single quotes doubled (SQL standard: ' → '')
+    - Semicolons stripped (prevent multi-statement injection)
+    - Comment markers stripped (``--``, ``/*``, ``*/``)
+    - Numeric/bool/None pass through unquoted
+
+    Limitations:
+    - This is a string-based sanitizer, not a full SQL parser. It cannot
+      detect injection patterns that span multiple parameters or exploit
+      encoding tricks (e.g. Unicode homoglyphs, double-encoding).
+    - It does not validate SQL syntax or semantics — only individual
+      parameter values are escaped.
+    - It does not prevent abuse of legitimate SQL operators (LIKE, UNION)
+      within parameter values beyond stripping known injection vectors.
+    - String values are **not** auto-quoted.  The template must supply
+      surrounding quotes (e.g., ``'{{param}}'`` not ``{{param}}``).
+    - For defense-in-depth, always combine with DuckDB sandboxing
+      (read-only mode, restricted functions) as provided by ``executor.py``.
+    """
+
+    def _safe_text(v: Any) -> str:
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if v is None:
+            return "null"
+        if isinstance(v, (int, float)):
+            return str(v)
+        # String values: escape single quotes + strip injection vectors
+        s = (
+            str(v)
+            .replace("'", "''")
+            .replace(";", "")
+            .replace("--", "")
+            .replace("/*", "")
+            .replace("*/", "")
+        )
+        return s
+
+    def repl(m: re.Match[str]) -> str:
+        name = m.group(1)
+        if name not in params:
+            raise KeyError(f"missing param: {name}")
+        return _safe_text(params[name])
 
     return _PLACEHOLDER_RE.sub(repl, template)
 
@@ -151,16 +215,29 @@ class RecipeRecord:
 
 
 class RecipeStore:
-    """Thread-safe global recipe store with simple intent matching and LRU eviction."""
+    """Async-safe global recipe store with simple intent matching and LRU eviction.
 
-    def __init__(self, max_size: int = 64) -> None:
+    This store is designed for **single-tenant** use: it is a global in-memory
+    cache shared across all requests in the process.  There is no namespace
+    isolation between different users or API keys.
+
+    If multi-tenant isolation is required in the future, each tenant would need
+    its own ``RecipeStore`` instance (or an internal namespace key) so that
+    recipes from one tenant are never visible to another.  The ``api_id`` +
+    ``schema_hash`` key partially segments data by target API, but does not
+    provide security isolation.
+    """
+
+    def __init__(self, max_size: int = 64, backend: RecipeBackend | None = None) -> None:
         self._max_size = max(1, int(max_size))
-        self._lock = threading.Lock()
+        self._lock = asyncio.Lock()
         self._records: dict[str, RecipeRecord] = {}
         self._by_key: dict[tuple[str, str], set[str]] = defaultdict(set)
         self._lru: OrderedDict[str, None] = OrderedDict()
+        self._backend = backend
+        self._background_tasks: set[asyncio.Task[None]] = set()
 
-    def save_recipe(
+    async def save_recipe(
         self,
         *,
         api_id: str,
@@ -184,18 +261,78 @@ class RecipeStore:
             last_used_at=now,
         )
 
-        with self._lock:
+        async with self._lock:
             self._records[recipe_id] = record
             self._by_key[(api_id, schema_hash)].add(recipe_id)
             self._touch(recipe_id)
             self._evict_if_needed()
 
+        # Fire-and-forget persistence
+        if self._backend:
+            self._schedule_persist(record)
+
         params = list(recipe.get("params", {}).keys())
         _log_recipe(f"SAVE {recipe_id} params={params} q={question[:40]}")
         return recipe_id
 
-    def get_recipe(self, recipe_id: str) -> dict[str, Any] | None:
-        with self._lock:
+    async def save_recipe_if_unique(
+        self,
+        *,
+        api_id: str,
+        schema_hash: str,
+        question: str,
+        recipe: dict[str, Any],
+        tool_name: str,
+        equivalence_checker: Callable[[dict[str, Any], dict[str, Any]], bool] | None = None,
+    ) -> str | None:
+        """Atomically check for duplicates and save in a single lock acquisition.
+
+        This avoids the TOCTOU race where two concurrent coroutines both see
+        no duplicate and both insert.  The *equivalence_checker* receives
+        ``(existing_recipe_dict, candidate_recipe_dict)`` and should return
+        ``True`` if they are equivalent.
+
+        Returns the new recipe_id on success, or ``None`` if a duplicate was
+        found (or no checker was supplied and the save proceeds normally).
+        """
+        recipe_id = f"r_{uuid.uuid4().hex[:8]}"
+        now = time.time()
+        record = RecipeRecord(
+            recipe_id=recipe_id,
+            api_id=api_id,
+            schema_hash=schema_hash,
+            question=question,
+            question_sig=_normalize_question(question),
+            question_tokens=_tokens(question),
+            recipe=dict(recipe),
+            tool_name=tool_name,
+            created_at=now,
+            last_used_at=now,
+        )
+
+        async with self._lock:
+            if equivalence_checker is not None:
+                key = (api_id, schema_hash)
+                for rid in list(self._by_key.get(key, set())):
+                    existing = self._records.get(rid)
+                    if existing and equivalence_checker(existing.recipe, recipe):
+                        return None
+
+            self._records[recipe_id] = record
+            self._by_key[(api_id, schema_hash)].add(recipe_id)
+            self._touch(recipe_id)
+            self._evict_if_needed()
+
+        # Fire-and-forget persistence
+        if self._backend:
+            self._schedule_persist(record)
+
+        params = list(recipe.get("params", {}).keys())
+        _log_recipe(f"SAVE {recipe_id} params={params} q={question[:40]}")
+        return recipe_id
+
+    async def get_recipe(self, recipe_id: str) -> dict[str, Any] | None:
+        async with self._lock:
             rec = self._records.get(recipe_id)
             if not rec:
                 return None
@@ -203,9 +340,9 @@ class RecipeStore:
             self._touch(recipe_id)
             return dict(rec.recipe)
 
-    def get_recipe_meta(self, recipe_id: str) -> dict[str, Any] | None:
+    async def get_recipe_meta(self, recipe_id: str) -> dict[str, Any] | None:
         """Return {api_id, schema_hash, recipe} for safety checks."""
-        with self._lock:
+        async with self._lock:
             rec = self._records.get(recipe_id)
             if not rec:
                 return None
@@ -217,7 +354,7 @@ class RecipeStore:
                 "recipe": dict(rec.recipe),
             }
 
-    def suggest_recipes(
+    async def suggest_recipes(
         self,
         *,
         api_id: str,
@@ -227,14 +364,15 @@ class RecipeStore:
     ) -> list[dict[str, Any]]:
         q_sig = _normalize_question(question)
         key = (api_id, schema_hash)
-        with self._lock:
+        async with self._lock:
             ids = list(self._by_key.get(key, set()))
             recs = [self._records[i] for i in ids if i in self._records]
 
+        min_score = settings.RECIPE_MIN_SIMILARITY / 100.0
         scored: list[tuple[float, RecipeRecord]] = []
         for r in recs:
             score = _similarity(q_sig, r.question_sig)
-            if score > 0:
+            if score > 0 and score >= min_score:
                 scored.append((score, r))
 
         scored.sort(key=lambda t: (t[0], t[1].last_used_at), reverse=True)
@@ -256,7 +394,7 @@ class RecipeStore:
             _log_recipe(f"SUGGEST found={len(out)} [{matches}]")
         return out
 
-    def list_recipes(
+    async def list_recipes(
         self,
         *,
         api_id: str,
@@ -264,7 +402,7 @@ class RecipeStore:
     ) -> list[dict[str, Any]]:
         """List recipes for a given api_id + schema_hash."""
         key = (api_id, schema_hash)
-        with self._lock:
+        async with self._lock:
             ids = list(self._by_key.get(key, set()))
             recs = [self._records[i] for i in ids if i in self._records]
 
@@ -285,7 +423,7 @@ class RecipeStore:
             )
         return out
 
-    def find_recipe_by_tool_slug(
+    async def find_recipe_by_tool_slug(
         self,
         *,
         api_id: str,
@@ -298,7 +436,7 @@ class RecipeStore:
         if not (isinstance(max_slug_len, int) and max_slug_len > 0):
             max_slug_len = None
 
-        with self._lock:
+        async with self._lock:
             ids = list(self._by_key.get(key, set()))
             recs: list[RecipeRecord] = []
             for i in ids:
@@ -347,5 +485,139 @@ class RecipeStore:
             if not ids:
                 self._by_key.pop(key, None)
 
+    # ------------------------------------------------------------------
+    # Persistence integration
+    # ------------------------------------------------------------------
 
-RECIPE_STORE = RecipeStore(max_size=settings.RECIPE_CACHE_SIZE)
+    async def load_from_backend(self) -> int:
+        """Load recipes from backend into the in-memory LRU.
+
+        Returns the count of recipes loaded. Caps at self._max_size.
+        Called during startup before accepting connections.
+        """
+        if not self._backend:
+            return 0
+
+        try:
+            rows = await self._backend.load_all()
+        except Exception:
+            logger.warning("recipe_load_from_backend_failed", exc_info=True)
+            return 0
+
+        count = 0
+        async with self._lock:
+            for api_id, schema_hash, recipe_id, recipe_dict, created_at, last_used_at in rows:
+                if len(self._records) >= self._max_size:
+                    logger.warning(
+                        "recipe_load_capped",
+                        loaded=count,
+                        max_size=self._max_size,
+                    )
+                    break
+
+                question = recipe_dict.get("question", "")
+                tool_name = recipe_dict.get("tool_name", recipe_id)
+                record = RecipeRecord(
+                    recipe_id=recipe_id,
+                    api_id=api_id,
+                    schema_hash=schema_hash,
+                    question=question,
+                    question_sig=_normalize_question(question),
+                    question_tokens=_tokens(question),
+                    recipe=dict(recipe_dict),
+                    tool_name=tool_name,
+                    created_at=created_at,
+                    last_used_at=last_used_at,
+                )
+                self._records[recipe_id] = record
+                self._by_key[(api_id, schema_hash)].add(recipe_id)
+                self._touch(recipe_id)
+                count += 1
+
+        if count:
+            logger.info("recipe_store_loaded", count=count)
+        return count
+
+    def _schedule_persist(self, record: RecipeRecord) -> None:
+        """Schedule a fire-and-forget persistence task with strong reference."""
+        task = asyncio.create_task(self._persist_recipe(record))
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def _persist_recipe(self, record: RecipeRecord) -> None:
+        """Fire-and-forget: persist a recipe to the backend."""
+        if not self._backend:
+            return
+        try:
+            # Include tool_name and question in the persisted JSON so they
+            # survive round-trips through the backend
+            recipe_with_meta = dict(record.recipe)
+            recipe_with_meta["tool_name"] = record.tool_name
+            recipe_with_meta["question"] = record.question
+            await self._backend.save(
+                api_id=record.api_id,
+                schema_hash=record.schema_hash,
+                recipe_id=record.recipe_id,
+                recipe=recipe_with_meta,
+                created_at=record.created_at,
+                last_used_at=record.last_used_at,
+            )
+        except Exception:
+            logger.warning(
+                "recipe_persist_failed",
+                recipe_id=record.recipe_id,
+                exc_info=True,
+            )
+
+    async def invalidate_schema(self, api_id: str, schema_hash: str) -> int:
+        """Remove all recipes for an API+schema pair from memory and backend.
+
+        Backend delete runs inside the lock to prevent a concurrent
+        save_recipe_if_unique from inserting a record between the memory
+        eviction and the backend purge.
+
+        Returns the count of recipes removed from memory.
+        """
+        removed = 0
+        async with self._lock:
+            key = (api_id, schema_hash)
+            recipe_ids = list(self._by_key.get(key, set()))
+            for rid in recipe_ids:
+                self._delete(rid)
+                removed += 1
+
+            if self._backend:
+                try:
+                    await self._backend.delete_by_schema(api_id, schema_hash)
+                except Exception:
+                    logger.warning(
+                        "recipe_invalidate_backend_failed",
+                        api_id=api_id,
+                        schema_hash=schema_hash,
+                        exc_info=True,
+                    )
+
+        if removed:
+            logger.info(
+                "recipe_schema_invalidated",
+                api_id=api_id,
+                schema_hash=schema_hash,
+                removed=removed,
+            )
+        return removed
+
+
+def _create_recipe_store() -> RecipeStore:
+    """Create the global RecipeStore with backend from config."""
+    from .backend import create_backend_from_config
+
+    backend = create_backend_from_config(settings)
+    return RecipeStore(max_size=settings.RECIPE_CACHE_SIZE, backend=backend)
+
+
+RECIPE_STORE = _create_recipe_store()
+
+
+async def init_recipe_store() -> int:
+    """Load persisted recipes into the global store. Call during app startup."""
+    return await RECIPE_STORE.load_from_backend()

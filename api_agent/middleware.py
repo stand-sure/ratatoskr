@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from fastmcp.exceptions import NotFoundError, ToolError, ValidationError
 from fastmcp.server.dependencies import get_http_headers
 from fastmcp.server.middleware import Middleware, MiddlewareContext
-from fastmcp.tools.tool import Tool as FastMCPTool
-from fastmcp.tools.tool import ToolResult
+from fastmcp.tools.base import Tool as FastMCPTool
+from fastmcp.tools.base import ToolResult
 from mcp import types as mt
 from mcp.types import TextContent
 
@@ -35,7 +35,8 @@ def _get_tool_suffix(internal_name: str) -> str:
 
 def _inject_api_context(description: str, hostname: str, api_type: str) -> str:
     """Inject API context into tool description using full hostname."""
-    api_type_label = "GraphQL" if api_type == "graphql" else "REST"
+    api_type_labels = {"graphql": "GraphQL", "grpc": "gRPC"}
+    api_type_label = api_type_labels.get(api_type, "REST")
     prefix = f"[{hostname} {api_type_label} API] "
     return prefix + description
 
@@ -85,7 +86,7 @@ async def _list_recipe_tools(
 
     schema_hash = sha256_hex(raw_schema)
     api_id = build_api_id(req_ctx, req_ctx.api_type, base_url)
-    recipes = RECIPE_STORE.list_recipes(api_id=api_id, schema_hash=schema_hash)
+    recipes = await RECIPE_STORE.list_recipes(api_id=api_id, schema_hash=schema_hash)
     tools: list[FastMCPTool] = []
 
     # Group by tool slug (truncated to fit name) and pick most recent
@@ -147,14 +148,14 @@ class DynamicToolNamingMiddleware(Middleware):
             raise RuntimeError(str(e)) from e
 
         raw_schema, base_url = await load_schema_and_base_url(req_ctx)
-        if not raw_schema:
+        if not raw_schema and req_ctx.api_type != "grpc":
             schema_type = "GraphQL" if req_ctx.api_type == "graphql" else "OpenAPI"
             raise RuntimeError(
                 f"Failed to load {schema_type} schema. Check X-Target-URL and auth headers."
             )
 
-        target_url = headers.get("x-target-url", "")
-        api_type = headers.get("x-api-type", "api")
+        target_url = req_ctx.target_url
+        api_type = req_ctx.api_type or "api"
 
         # Short prefix for tool name, full hostname for description
         name_prefix = extract_api_name(headers)
@@ -208,7 +209,7 @@ class DynamicToolNamingMiddleware(Middleware):
 
             schema_hash = sha256_hex(raw_schema)
             api_id = build_api_id(req_ctx, req_ctx.api_type, base_url)
-            recipe_meta = RECIPE_STORE.find_recipe_by_tool_slug(
+            recipe_meta = await RECIPE_STORE.find_recipe_by_tool_slug(
                 api_id=api_id,
                 schema_hash=schema_hash,
                 tool_slug=recipe_slug,

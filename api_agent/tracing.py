@@ -1,13 +1,13 @@
 """OpenTelemetry tracing setup."""
 
-import logging
-import os
 from contextlib import contextmanager
 from typing import Any, Generator
 
-from .config import settings
+import structlog
 
-logger = logging.getLogger(__name__)
+from .config import get_settings
+
+logger = structlog.get_logger(__name__)
 
 _tracer_ready = False
 _using_metadata_fn = None
@@ -17,13 +17,12 @@ def init_tracing() -> None:
     """Initialize tracing if OTLP endpoint available."""
     global _tracer_ready, _using_metadata_fn
 
-    otlp_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+    otlp_endpoint = get_settings().OTEL_EXPORTER_OTLP_ENDPOINT
     if not otlp_endpoint:
         return
 
     try:
         from openinference.instrumentation import using_metadata
-        from openinference.instrumentation.openai_agents import OpenAIAgentsInstrumentor
         from opentelemetry import trace
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
         from opentelemetry.sdk.resources import Resource
@@ -31,19 +30,33 @@ def init_tracing() -> None:
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
         otlp_endpoint = otlp_endpoint.rstrip("/")
-        resource = Resource.create({"service.name": settings.SERVICE_NAME})
+        resource = Resource.create({"service.name": get_settings().SERVICE_NAME})
         provider = TracerProvider(resource=resource)
         provider.add_span_processor(
             BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{otlp_endpoint}/v1/traces"))
         )
         trace.set_tracer_provider(provider)
-        OpenAIAgentsInstrumentor().instrument(tracer_provider=provider)
+
+        # Instrument OpenAI/Anthropic clients if available
+        try:
+            from openinference.instrumentation.openai import OpenAIInstrumentor  # noqa: I001  # type: ignore[unresolved-import]
+
+            OpenAIInstrumentor().instrument(tracer_provider=provider)
+        except ImportError:
+            logger.debug("openai_instrumentation_unavailable")
+
+        try:
+            from openinference.instrumentation.anthropic import AnthropicInstrumentor  # noqa: I001  # type: ignore[unresolved-import]
+
+            AnthropicInstrumentor().instrument(tracer_provider=provider)
+        except ImportError:
+            logger.debug("anthropic_instrumentation_unavailable")
 
         _using_metadata_fn = using_metadata
         _tracer_ready = True
-        logger.info(f"Tracing enabled: {otlp_endpoint}")
+        logger.info("tracing_enabled", endpoint=otlp_endpoint)
     except Exception as e:
-        logger.warning(f"Failed to setup tracing: {e}")
+        logger.warning("tracing_setup_failed", error=str(e), exc_info=True)
 
 
 @contextmanager
@@ -86,5 +99,5 @@ def trace_span(name: str, attributes: dict[str, Any] | None = None) -> Generator
                     span.set_attribute(key, value)
             yield span
     except Exception as e:
-        logger.warning(f"Failed to create span: {e}")
+        logger.warning("span_creation_failed", error=str(e), exc_info=True)
         yield None

@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
-import logging
 from typing import Any
 
+import openai
+import structlog
 from openai import AsyncOpenAI
 
 from .provider import LLMProvider
 from .types import LLMResponse, ToolCall, ToolDefinition, ToolResult
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 
 class OpenAICompatProvider(LLMProvider):
@@ -23,11 +24,20 @@ class OpenAICompatProvider(LLMProvider):
     - api_key defaults to "not-needed" for local models
     """
 
-    def __init__(self, model: str, api_key: str = "not-needed", base_url: str | None = None):
+    def __init__(
+        self,
+        model: str,
+        api_key: str = "not-needed",
+        base_url: str | None = None,
+        timeout: float | None = None,
+    ):
         if not base_url:
             raise ValueError("base_url is required for openai-compat provider")
-        super().__init__(model, api_key or "not-needed", base_url)
-        self.client = AsyncOpenAI(api_key=self.api_key, base_url=base_url)
+        super().__init__(model, api_key or "not-needed", base_url, provider_name="openai-compat")
+        kwargs: dict[str, Any] = {"api_key": self.api_key, "base_url": base_url}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        self.client = AsyncOpenAI(**kwargs)
 
     async def complete(
         self,
@@ -48,10 +58,15 @@ class OpenAICompatProvider(LLMProvider):
 
         try:
             response = await self.client.chat.completions.create(**kwargs)
-        except Exception as e:
-            # If tool calling fails, retry without tools
-            if tools and ("tool" in str(e).lower() or "function" in str(e).lower()):
-                logger.warning(f"Endpoint doesn't support tools, retrying without: {e}")
+        except (openai.BadRequestError, openai.UnprocessableEntityError) as e:
+            # Retry without tools only for 400/422 errors that mention tool/function support
+            error_msg = str(e).lower()
+            if tools and ("tool" in error_msg or "function" in error_msg):
+                logger.warning(
+                    "tools_unsupported_retrying",
+                    error=str(e),
+                    status_code=e.status_code,
+                )
                 kwargs.pop("tools", None)
                 response = await self.client.chat.completions.create(**kwargs)
             else:
@@ -67,16 +82,17 @@ class OpenAICompatProvider(LLMProvider):
                     args = json.loads(tc.function.arguments)
                 except json.JSONDecodeError:
                     args = {}
-                tool_calls.append(
-                    ToolCall(id=tc.id, name=tc.function.name, arguments=args)
-                )
+                tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
 
         usage = None
         if response.usage:
+            prompt_tokens = response.usage.prompt_tokens or 0
+            completion_tokens = response.usage.completion_tokens or 0
+            total_tokens = response.usage.total_tokens or (prompt_tokens + completion_tokens)
             usage = {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
             }
 
         return LLMResponse(content=message.content, tool_calls=tool_calls, usage=usage)
@@ -106,13 +122,11 @@ class OpenAICompatProvider(LLMProvider):
     def format_assistant_tool_calls(
         self, response: LLMResponse, messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        import json as _json
-
         tool_calls_data = [
             {
                 "id": tc.id,
                 "type": "function",
-                "function": {"name": tc.name, "arguments": _json.dumps(tc.arguments)},
+                "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)},
             }
             for tc in response.tool_calls
         ]
