@@ -44,7 +44,7 @@ def _make_call_result(data: dict[str, Any], is_error: bool = False) -> MagicMock
     content_item.type = "text"
     content_item.text = json.dumps(data)
     result.content = [content_item]
-    result.isError = is_error
+    result.is_error = is_error
     return result
 
 

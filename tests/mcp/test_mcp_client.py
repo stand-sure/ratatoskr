@@ -70,14 +70,14 @@ async def test_stdio_session_initializes():
 
 @pytest.mark.asyncio
 async def test_http_session_prefers_streamablehttp():
-    """mcp_http_session tries streamablehttp_client first."""
+    """mcp_http_session tries streamable_http_client first."""
     fake_session = make_fake_session()
 
     @asynccontextmanager
     async def fake_streamablehttp_client(url):
+        # SDK v2: streamable_http_client yields (read, write) — no session-id getter.
         read, write = MagicMock(), MagicMock()
-        get_session_id = MagicMock()
-        yield read, write, get_session_id
+        yield read, write
 
     @asynccontextmanager
     async def fake_client_session(read, write):
@@ -92,7 +92,7 @@ async def test_http_session_prefers_streamablehttp():
         yield read, write
 
     with (
-        patch("api_agent.mcp.client.streamablehttp_client", fake_streamablehttp_client),
+        patch("api_agent.mcp.client.streamable_http_client", fake_streamablehttp_client),
         patch("api_agent.mcp.client.sse_client", fake_sse_client),
         patch("api_agent.mcp.client.ClientSession", fake_client_session),
     ):
@@ -126,7 +126,7 @@ async def test_http_session_falls_back_to_sse():
         yield fake_session
 
     with (
-        patch("api_agent.mcp.client.streamablehttp_client", failing_streamablehttp_client),
+        patch("api_agent.mcp.client.streamable_http_client", failing_streamablehttp_client),
         patch("api_agent.mcp.client.sse_client", fake_sse_client),
         patch("api_agent.mcp.client.ClientSession", fake_client_session),
     ):
@@ -155,7 +155,7 @@ async def test_http_session_does_not_catch_non_connectivity_errors():
         yield MagicMock(), MagicMock()
 
     with (
-        patch("api_agent.mcp.client.streamablehttp_client", bad_streamablehttp_client),
+        patch("api_agent.mcp.client.streamable_http_client", bad_streamablehttp_client),
         patch("api_agent.mcp.client.sse_client", fake_sse_client),
     ):
         from api_agent.mcp.client import mcp_http_session
@@ -215,7 +215,7 @@ async def test_http_session_both_transports_fail():
         yield  # pragma: no cover
 
     with (
-        patch("api_agent.mcp.client.streamablehttp_client", failing_streamablehttp),
+        patch("api_agent.mcp.client.streamable_http_client", failing_streamablehttp),
         patch("api_agent.mcp.client.sse_client", failing_sse),
     ):
         from api_agent.mcp.client import mcp_http_session
@@ -233,7 +233,7 @@ async def test_http_body_oserror_propagates_not_falls_back():
 
     @asynccontextmanager
     async def fake_streamablehttp_client(url):
-        yield MagicMock(), MagicMock(), MagicMock()
+        yield MagicMock(), MagicMock()
 
     @asynccontextmanager
     async def fake_sse_client(url):
@@ -245,7 +245,7 @@ async def test_http_body_oserror_propagates_not_falls_back():
         yield fake_session
 
     with (
-        patch("api_agent.mcp.client.streamablehttp_client", fake_streamablehttp_client),
+        patch("api_agent.mcp.client.streamable_http_client", fake_streamablehttp_client),
         patch("api_agent.mcp.client.sse_client", fake_sse_client),
         patch("api_agent.mcp.client.ClientSession", fake_client_session),
     ):
