@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from contextlib import asynccontextmanager
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -61,7 +61,7 @@ class MockMCPSession:
         content_item.type = "text"
         content_item.text = json.dumps(data)
         result.content = [content_item]
-        result.isError = False
+        result.is_error = False
         return result
 
 
@@ -73,7 +73,7 @@ def _make_tool_def(t: dict[str, Any]) -> MagicMock:
     schema = MagicMock()
     schema.properties = {k: {"type": v} for k, v in t.get("params", {}).items()}
     schema.required = t.get("required", [])
-    td.inputSchema = schema
+    td.input_schema = schema
     return td
 
 
@@ -359,7 +359,7 @@ class TestBuildSchemaText:
             MagicMock(
                 name="search_code",
                 description="Search source code for a pattern",
-                inputSchema=MagicMock(
+                input_schema=MagicMock(
                     properties={
                         "query": {"type": "string"},
                         "limit": {"type": "integer"},
@@ -375,6 +375,45 @@ class TestBuildSchemaText:
         assert "query" in text
         assert "!" in text  # required marker
         assert "?" in text  # optional marker
+
+    def test_schema_text_real_sdk_tool_dict_schema(self):
+        """Real MCP SDK v2 tools carry ``input_schema`` as a plain dict; params must render."""
+        from mcp.types import Tool
+
+        from api_agent.agent.mcp_agent import _build_schema_text
+
+        tool = Tool(
+            name="search_code",
+            description="Search source code",
+            input_schema={
+                "type": "object",
+                "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}},
+                "required": ["query"],
+            },
+        )
+
+        text = _build_schema_text([tool])
+
+        assert "query!: string" in text
+        assert "limit?: integer" in text
+
+
+class TestFormatCallResultIsError:
+    @pytest.mark.asyncio
+    async def test_real_sdk_error_result_is_reported_as_failure(self):
+        """A real SDK v2 CallToolResult with is_error=True must not be reported as success."""
+        from mcp.types import CallToolResult, TextContent
+
+        from api_agent.agent.mcp_agent import _invoke_mcp_tool
+
+        result = CallToolResult(content=[TextContent(type="text", text="boom")], is_error=True)
+        session = MagicMock()
+        session.call_tool = AsyncMock(return_value=result)
+
+        formatted = await _invoke_mcp_tool(session, "t", {})
+
+        assert formatted["success"] is False
+        assert formatted["error"] == "boom"
 
 
 class TestMetricsRecording:

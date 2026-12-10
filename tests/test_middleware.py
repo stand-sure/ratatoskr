@@ -209,7 +209,7 @@ class TestRecipeToolListing:
         )
 
         async def call_next(_context):
-            return [Tool(name="_query", description="Query", inputSchema={"type": "object"})]
+            return [Tool(name="_query", description="Query", input_schema={"type": "object"})]
 
         with patch("api_agent.middleware.get_http_headers") as mock_headers:
             with patch("api_agent.middleware.get_request_context", return_value=req_ctx):

@@ -86,9 +86,14 @@ def _build_schema_text(tool_defs: list[Any]) -> str:
     """
     lines: list[str] = ["<tools>"]
     for td in tool_defs:
-        schema = td.inputSchema
-        props = getattr(schema, "properties", None) or {}
-        required = set(getattr(schema, "required", None) or [])
+        # MCP SDK v2 renamed ``inputSchema`` -> ``input_schema``; it is a plain dict.
+        schema = td.input_schema
+        if isinstance(schema, dict):
+            props = schema.get("properties") or {}
+            required = set(schema.get("required") or [])
+        else:
+            props = getattr(schema, "properties", None) or {}
+            required = set(getattr(schema, "required", None) or [])
 
         param_parts: list[str] = []
         for pname, pdef in props.items():
@@ -203,7 +208,8 @@ async def _invoke_mcp_tool(
     except (json.JSONDecodeError, ValueError):
         data = {"text": raw_text}
 
-    is_error = bool(getattr(call_result, "isError", False))
+    # MCP SDK v2 field is ``is_error`` (``isError`` only via FastMCP's deprecated camelCase bridge).
+    is_error = bool(getattr(call_result, "is_error", False))
     return {
         "success": not is_error,
         "error": raw_text if is_error else None,

@@ -9,7 +9,7 @@ import structlog
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 from mcp.client.stdio import StdioServerParameters, stdio_client
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
 logger = structlog.get_logger(__name__)
 
@@ -50,7 +50,7 @@ async def mcp_http_session(url: str) -> AsyncIterator[ClientSession]:
     # errors trigger fallback to SSE — all other exceptions propagate.
     use_sse = False
     try:
-        async with streamablehttp_client(url) as (_r, _w, _sid):
+        async with streamable_http_client(url) as (_r, _w):
             pass  # transport opened successfully
     except (OSError, ConnectionError) as exc:
         logger.info(
@@ -66,7 +66,7 @@ async def mcp_http_session(url: str) -> AsyncIterator[ClientSession]:
                 await session.initialize()
                 yield session
     else:
-        async with streamablehttp_client(url) as (read, write, _get_session_id):
+        async with streamable_http_client(url) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 yield session
