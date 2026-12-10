@@ -11,6 +11,7 @@ import structlog
 
 from ..config import settings
 from ..context import RequestContext
+from ..endpoint_guard import allowlist_for, grpc_refusal
 from ..executor import extract_tables_from_response, truncate_for_context_async
 from ..filtering import filter_grpc_services, parse_config_allowlist
 from ..grpc.client import (
@@ -473,7 +474,12 @@ async def _execute_grpc_common(
     if method_info is None:  # pragma: no cover — _resolve_method_for_kind always sets error
         raise RuntimeError(f"Method resolution failed without error for '{method}'")
 
-    # 2. Mutation safety
+    # 2. Endpoint allowlist (call-time; schema filtering only limits what the LLM sees)
+    refusal = grpc_refusal(method_info.full_method_path, *allowlist_for("grpc", ctx))
+    if refusal:
+        return json.dumps({"success": False, "error": refusal})
+
+    # 2b. Mutation safety
     if not _is_grpc_method_safe(method_info.full_method_path, ctx.grpc_allow_unsafe_rpcs):
         return _blocked_method_response(method)
 
@@ -773,6 +779,10 @@ def _make_grpc_step_executor_factory(ctx: RequestContext, schema: GrpcSchema):
                     ),
                     None,
                 )
+
+            refusal = grpc_refusal(method_info.full_method_path, *allowlist_for("grpc", ctx))
+            if refusal:
+                return False, None, json.dumps({"success": False, "error": refusal}, indent=2), None
 
             # Mutation safety check (same as tool functions)
             if not _is_grpc_method_safe(method_info.full_method_path, ctx.grpc_allow_unsafe_rpcs):

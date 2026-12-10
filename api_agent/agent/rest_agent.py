@@ -12,6 +12,7 @@ import structlog
 
 from ..config import settings
 from ..context import RequestContext
+from ..endpoint_guard import allowlist_for
 from ..executor import extract_tables_from_response, truncate_for_context_async
 from ..filtering import filter_openapi_spec, parse_config_allowlist
 from ..llm.tools import tool
@@ -262,6 +263,7 @@ def _create_rest_call_tool(ctx: RequestContext, base_url: str) -> Any:
             base_url=base_url,
             headers=ctx.target_headers,
             allow_unsafe_paths=list(ctx.allow_unsafe_paths),
+            endpoint_allowlist=allowlist_for("rest", ctx),
         )
 
         # Track call
@@ -374,6 +376,7 @@ def _create_poll_tool(ctx: RequestContext, base_url: str) -> Any:
                 base_url=base_url,
                 headers=ctx.target_headers,
                 allow_unsafe_paths=list(ctx.allow_unsafe_paths),
+                endpoint_allowlist=allowlist_for("rest", ctx),
             )
 
             # Track call
@@ -493,6 +496,7 @@ def _make_rest_step_executor_factory(ctx: RequestContext, base_url: str):
                 base_url=base_url,
                 headers=ctx.target_headers,
                 allow_unsafe_paths=list(ctx.allow_unsafe_paths),
+                endpoint_allowlist=allowlist_for("rest", ctx),
             )
             if not res.get("success"):
                 return (

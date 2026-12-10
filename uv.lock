@@ -78,6 +78,7 @@ dependencies = [
     { name = "arize-otel" },
     { name = "duckdb" },
     { name = "fastmcp" },
+    { name = "graphql-core" },
     { name = "grpcio" },
     { name = "grpcio-reflection" },
     { name = "httpx" },
@@ -116,6 +117,7 @@ requires-dist = [
     { name = "arize-otel", specifier = ">=0.11.0" },
     { name = "duckdb", specifier = ">=1.0.0,<2" },
     { name = "fastmcp", specifier = ">=3.2.0,<4" },
+    { name = "graphql-core", specifier = ">=3.2,<4" },
     { name = "grpcio", specifier = ">=1.70.0,<2" },
     { name = "grpcio-reflection", specifier = ">=1.70.0,<2" },
     { name = "httpx", specifier = ">=0.28.1" },
@@ -837,6 +839,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/62/b6/bc095b23a3e0d978e75c8c18cabe4c11f791837410670e4486f0d539bfba/googleapis_common_protos-1.76.0.tar.gz", hash = "sha256:71db0e44a1d4c2dd024ebad44ca67129cc1e2892e4861df466764749d5ef8642", size = 156250, upload-time = "2026-10-22T23:43:36.263Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/05/6d/78dc67a9e779e594b49bf62604034d3a6aa428a55afc729cafda4b7333e1/googleapis_common_protos-1.76.0-py3-none-any.whl", hash = "sha256:59e13344a9f3651aa201a03e2bee815a3bf43a4baf1f9ff8a9b62a840ce25fac", size = 307707, upload-time = "2026-10-22T23:43:10.445Z" },
+]
+
+[[package]]
+name = "graphql-core"
+version = "3.3.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/11/511b9487dd338a9cd98a8040a1f20feaa99b2f2e4921c049cb9cbbff2870/graphql_core-3.3.2.tar.gz", hash = "sha256:15d6eee7d4364fbc202833bc6bd0d504004d8ae7c0aaf620fa884d8e437622f2", size = 794346, upload-time = "2026-11-06T21:41:54.017Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9b/c0/dec5c3a96d9e47c7aaaa6a062e065e6c738d67d11a9cda15705592f45409/graphql_core-3.3.2-py3-none-any.whl", hash = "sha256:d83f49ee18d2db89fb575dab6ffefa8aa1bf5f60dff8a6781db6f63420041348", size = 366135, upload-time = "2026-11-06T21:41:52.327Z" },
 ]
 
 [[package]]

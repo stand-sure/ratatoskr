@@ -21,7 +21,7 @@ uv run api-agent --provider openai-compat --base-url http://localhost:11434/v1 -
 
 **Tests:**
 ```bash
-uv run pytest tests/ -v              # All tests (1412 passing)
+uv run pytest tests/ -v              # All tests (1485 passing)
 uv run pytest tests/test_foo.py -v   # Single test file
 uv run pytest tests/test_foo.py::test_bar -v  # Single test
 ```
@@ -120,6 +120,7 @@ Tools have internal names (`_query`, `_execute`) transformed by middleware per s
 
 - **GraphQL**: Mutations blocked (queries only). Partial success returns both `data` and `errors` per GraphQL spec.
 - **REST**: POST/PUT/DELETE/PATCH blocked by default, enable via `X-Allow-Unsafe-Paths` header (glob patterns)
+- **Endpoint allowlist** (`ALLOW_ENDPOINTS_*` config ∩ `X-Allow-Endpoints` header): schema filtering (`filtering.py`) limits what the LLM *sees*; `endpoint_guard.py` enforces what may be *called* on every outbound path (`_execute`, recipe runner, agent tools, recipe steps) before any I/O. REST checks inside `rest.client.execute_request` via `endpoint_allowlist=allowlist_for("rest", ctx)`; GraphQL/gRPC/MCP check at call sites. New call sites MUST pass/check it.
 
 ### Polling (REST only)
 
@@ -169,7 +170,7 @@ Query → Agent executes → Extractor LLM → Recipe stored → MCP tool `r_{na
 
 ## Testing
 
-1412 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
+1485 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
 
 ### Test Patterns
 
@@ -200,6 +201,7 @@ Query → Agent executes → Extractor LLM → Recipe stored → MCP tool `r_{na
 | Middleware | `test_middleware_routing.py` (8 tests) |
 | Endpoint filtering | `test_filtering.py` (63 tests) |
 | Allowlist integration | `test_endpoint_allowlist.py` (9 tests) |
+| Call-time allowlist guard | `test_endpoint_guard.py` (53), `test_allowlist_enforcement.py` (20) |
 | Schema reduction provider factory | `test_provider_factory.py` (16 tests) |
 | AI reduction layer | `test_haiku_layer.py` (14 tests) |
 

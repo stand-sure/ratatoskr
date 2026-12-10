@@ -12,6 +12,7 @@ import structlog
 
 from ..config import settings
 from ..context import RequestContext
+from ..endpoint_guard import allowlist_for, graphql_refusal
 from ..filtering import filter_graphql_schema, parse_config_allowlist
 from ..graphql import execute_query as graphql_fetch
 from ..metrics import record_request, record_schema_fetch
@@ -420,6 +421,10 @@ def _create_graphql_query_tool(ctx: RequestContext) -> Any:
         Returns:
             JSON string with query results
         """
+        refusal = graphql_refusal(query, *allowlist_for("graphql", ctx))
+        if refusal:
+            return json.dumps({"success": False, "error": refusal})
+
         result = await graphql_fetch(query, None, ctx.target_url, ctx.target_headers)
 
         stored_data, schema_info = None, None
@@ -486,6 +491,9 @@ def _make_graphql_step_executor_factory(ctx: RequestContext):
                 )
 
             query = render_text_template(tmpl, params)
+            refusal = graphql_refusal(query, *allowlist_for("graphql", ctx))
+            if refusal:
+                return False, None, json.dumps({"success": False, "error": refusal}, indent=2), None
             res = await graphql_fetch(query, None, ctx.target_url, ctx.target_headers)
             if not res.get("success"):
                 return (
