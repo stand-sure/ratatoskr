@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import atexit
 import os
+from contextlib import asynccontextmanager
 from typing import Literal, cast
 
 import structlog
@@ -218,11 +219,21 @@ def create_app():
         except Exception:
             logger.warning("recipe_persistence_startup_failed", exc_info=True)
 
-    async def shutdown():
-        await shutdown_cleanup(pool)
+    # Starlette 1.0 removed on_startup/on_shutdown/add_event_handler. Wrap FastMCP's own
+    # lifespan (it runs the MCP session manager) so ours brackets it: load stores before
+    # the session manager accepts traffic, clean up after it has drained.
+    inner_lifespan = app.router.lifespan_context
 
-    app.add_event_handler("startup", startup)
-    app.add_event_handler("shutdown", shutdown)
+    @asynccontextmanager
+    async def lifespan(asgi_app):
+        await startup()
+        try:
+            async with inner_lifespan(asgi_app) as state:
+                yield state
+        finally:
+            await shutdown_cleanup(pool)
+
+    app.router.lifespan_context = lifespan
 
     def _sync_cleanup():
         try:

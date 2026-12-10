@@ -31,3 +31,6 @@ fnox.toml
 
 # Dex task state (local)
 .dex/
+
+# Serena MCP (local)
+.serena/

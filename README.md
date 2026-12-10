@@ -517,7 +517,7 @@ Planned improvements (contributions welcome):
 ```bash
 git clone https://github.com/innago-property-management/ratatoskr.git
 cd ratatoskr
-uv sync --group dev
+uv sync --group dev --group toon
 uv run pytest tests/ -v      # Tests (1412 passing)
 uv run ruff check api_agent/  # Lint
 uv run ty check               # Type check
