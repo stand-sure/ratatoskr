@@ -14,6 +14,7 @@ import structlog
 
 from ..config import settings
 from ..pool import pool
+from ..utils.http import bounded_request
 from .spec_cache import SCHEMA_STORE
 
 logger = structlog.get_logger(__name__)
@@ -28,7 +29,7 @@ async def _http_fetcher(url: str) -> dict[str, Any] | str | None:
     import yaml
 
     client = await pool.get_http_client(url)
-    resp = await client.get(url)
+    resp = await bounded_request(client, "GET", url)
     resp.raise_for_status()
     raw = resp.text
 

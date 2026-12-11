@@ -9,6 +9,7 @@ import structlog
 
 from ..endpoint_guard import EndpointAllowlist, rest_refusal
 from ..pool import pool
+from ..utils.http import bounded_request
 
 logger = structlog.get_logger(__name__)
 
@@ -155,12 +156,12 @@ async def execute_request(
     client = await pool.get_http_client(base_url)
     try:
         if method == "GET":
-            resp = await client.get(url, headers=request_headers)
+            resp = await bounded_request(client, "GET", url, headers=request_headers)
         elif method in {"POST", "PUT", "PATCH"}:
             request_headers["Content-Type"] = "application/json"
-            resp = await client.request(method, url, json=body, headers=request_headers)
+            resp = await bounded_request(client, method, url, json=body, headers=request_headers)
         elif method == "DELETE":
-            resp = await client.delete(url, headers=request_headers)
+            resp = await bounded_request(client, "DELETE", url, headers=request_headers)
         else:
             return {"success": False, "error": f"Unsupported method: {method}"}
 
