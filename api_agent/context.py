@@ -2,6 +2,7 @@
 
 import ipaddress
 import json
+import os
 import re
 import socket
 import uuid
@@ -31,6 +32,25 @@ _PRIVATE_NETWORKS = [
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
 ]
+
+
+HEADER_ENV_PREFIX = "API_AGENT_HDR_"
+_ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def expand_header_env(value: str) -> str:
+    """Replace ``${NAME}`` with env var ``API_AGENT_HDR_<NAME>`` when enabled.
+
+    Restricted to the prefix on purpose: header values are client-controlled, so
+    unrestricted ``os.environ`` lookup would let any client exfiltrate server
+    secrets (e.g. the LLM API key) to a target host it chooses. Unknown names are
+    left literal so misconfiguration is visible.
+    """
+    if not settings.HEADER_ENV_INTERPOLATION or "${" not in value:
+        return value
+    return _ENV_REF_RE.sub(
+        lambda m: os.environ.get(HEADER_ENV_PREFIX + m.group(1), m.group(0)), value
+    )
 
 
 class MissingHeaderError(APIAgentError):
@@ -217,7 +237,9 @@ def get_request_context() -> RequestContext:
     allow_endpoints_raw = headers.get("x-allow-endpoints")
     output_format_raw = headers.get("x-output-format", "")
 
-    base_url = base_url_raw if base_url_raw else None
+    if target_url:
+        target_url = expand_header_env(target_url)
+    base_url = expand_header_env(base_url_raw) if base_url_raw else None
     include_result = (include_result_raw or "").lower() in ("true", "1", "yes")
 
     # TOON output format: header overrides config default
@@ -247,6 +269,11 @@ def get_request_context() -> RequestContext:
     except json.JSONDecodeError:
         logger.warning("malformed_header_json", header="X-Target-Headers", fallback="empty dict")
         target_headers = {}
+    # Expand after parsing, values only, so a substituted value can't alter the JSON.
+    if isinstance(target_headers, dict):
+        target_headers = {
+            k: expand_header_env(v) if isinstance(v, str) else v for k, v in target_headers.items()
+        }
 
     try:
         allow_unsafe_paths = tuple(json.loads(allow_unsafe_paths_raw))
