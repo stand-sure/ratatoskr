@@ -32,7 +32,7 @@ logger = structlog.get_logger(__name__)
 SUPPORTED_PROVIDERS = ("openai", "anthropic", "openai-compat")
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments. Values override env vars."""
     parser = argparse.ArgumentParser(
         prog="api-agent",
@@ -90,7 +90,7 @@ def parse_args() -> argparse.Namespace:
         default=False,
         help="Enable debug logging.",
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def apply_cli_overrides(args: argparse.Namespace) -> None:
@@ -248,20 +248,23 @@ def create_app():
     return app
 
 
+def configure_from_cli(argv: list[str] | None = None) -> None:
+    """Parse argv, export overrides to env, and refresh the shared settings.
+
+    ``settings`` was built at import time, before argv was parsed, and every
+    module already holds a reference to it — so it is reloaded in place rather
+    than replaced (see ``config.reload_settings``).
+    """
+    from .config import reload_settings
+
+    apply_cli_overrides(parse_args(argv))
+    reload_settings()
+    configure_logging(log_format=settings.LOG_FORMAT, debug=settings.DEBUG)
+
+
 def main():
     """Run server with CLI argument support."""
-    args = parse_args()
-    apply_cli_overrides(args)
-
-    # Reload settings after env overrides
-    from .config import Settings
-
-    reloaded = Settings()
-    host = reloaded.HOST
-    port = reloaded.PORT
-
-    if reloaded.DEBUG:
-        configure_logging(log_format=reloaded.LOG_FORMAT, debug=reloaded.DEBUG)
+    configure_from_cli()
 
     # Log profile overrides (U-1)
     from .config import _profile_overrides
@@ -269,18 +272,18 @@ def main():
     if _profile_overrides:
         logger.info(
             "profile_applied",
-            profile=reloaded.PROFILE,
+            profile=settings.PROFILE,
             overrides=", ".join(_profile_overrides),
         )
 
-    logger.info("server_starting", host=host, port=port)
+    logger.info("server_starting", host=settings.HOST, port=settings.PORT)
     logger.info(
         "provider_config",
-        provider=reloaded.PROVIDER,
-        model=reloaded.MODEL_NAME or "(default)",
+        provider=settings.PROVIDER,
+        model=settings.MODEL_NAME or "(default)",
     )
     logger.info("header_config", headers="X-Target-URL, X-API-Type, X-Target-Headers")
-    uvicorn.run(create_app(), host=host, port=port, log_level="info")
+    uvicorn.run(create_app(), host=settings.HOST, port=settings.PORT, log_level="info")
 
 
 if __name__ == "__main__":

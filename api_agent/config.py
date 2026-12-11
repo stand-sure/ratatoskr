@@ -221,6 +221,19 @@ class Settings(BaseSettings):
 settings = Settings()
 
 
+def reload_settings() -> Settings:
+    """Re-read env/.env into the existing ``settings`` object, in place.
+
+    About 18 modules do ``from .config import settings`` at import time, so each
+    holds a reference to this exact object. Rebinding the name would leave them
+    reading stale values (this is how ``--profile local`` used to log
+    BLOCK_PRIVATE_IPS=False while the SSRF check still blocked 127.0.0.1).
+    Re-running ``__init__`` updates the shared instance for every holder.
+    """
+    settings.__init__()
+    return settings
+
+
 def get_settings() -> Settings:
     """Return the current Settings instance.
 
