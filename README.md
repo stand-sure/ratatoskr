@@ -155,7 +155,7 @@ Two ways to serve several APIs:
 
 ### `ratatoskr-multi` (no Docker)
 
-Describe the instances in a TOML file ([`samples/demo-instances.toml`](samples/demo-instances.toml); JSON Schema: `ratatoskr-multi schema` or [`samples/ratatoskr-instances.schema.json`](samples/ratatoskr-instances.schema.json)):
+Describe the instances in a TOML file ([`samples/demo-instances.toml`](samples/demo-instances.toml); JSON Schema: `ratatoskr-multi schema` or [`samples/ratatoskr-instances.schema.json`](samples/ratatoskr-instances.schema.json)). To fill in a form instead, use the [setup page](https://www.stand--sure.com/ratatoskr.html). It builds this file and the `claude mcp add` lines in your browser, sends nothing anywhere, and writes secrets only as `${VAR}` references.
 
 ```toml
 version = 1
