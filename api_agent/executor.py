@@ -16,6 +16,7 @@ import structlog
 from .graphql import execute_query as graphql_execute
 from .metrics import record_duckdb_duration
 from .tracing import trace_span
+from .utils.jsonable import to_jsonable
 
 logger = structlog.get_logger(__name__)
 
@@ -391,8 +392,9 @@ def execute_sql(data: Any, query: str) -> dict[str, Any]:
         result = conn.execute(query).fetchall()
         columns = [desc[0] for desc in conn.description or []]
 
-        # Convert to list of dicts
-        rows = [dict(zip(columns, row)) for row in result]
+        # Convert to list of dicts of plain JSON values (DuckDB returns date,
+        # Decimal, UUID, ... which json.dumps rejects downstream)
+        rows = [{col: to_jsonable(val) for col, val in zip(columns, row)} for row in result]
 
         return {"success": True, "result": rows}
 
