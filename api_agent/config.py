@@ -113,9 +113,10 @@ class Settings(BaseSettings):
     HOST: str = "0.0.0.0"
     PORT: int = 3000
     TRANSPORT: str = "streamable-http"
-    CORS_ALLOWED_ORIGINS: str = (
-        "*"  # Set specific origins in production; '*' with credentials is invalid per CORS spec
-    )
+    # Comma-separated browser origins allowed to call the server. Empty (default)
+    # refuses all browser origins; "*" allows any. Non-browser MCP clients send no
+    # Origin and are unaffected.
+    CORS_ALLOWED_ORIGINS: str = ""
 
     # Recipes (in-process reuse)
     ENABLE_RECIPES: bool = True
@@ -180,6 +181,8 @@ class Settings(BaseSettings):
     HTTP_POOL_MAX_CONNECTIONS: int = 20
     HTTP_POOL_MAX_KEEPALIVE: int = 10
     HTTP_POOL_TIMEOUT: float = 30.0
+    HTTP_MAX_RESPONSE_BYTES: int = Field(default=10_000_000, gt=0)  # per outbound response
+    HTTP_TOTAL_TIMEOUT: float = Field(default=60.0, gt=0)  # wall clock per outbound request
 
     # Observability
     OTEL_EXPORTER_OTLP_ENDPOINT: str = Field(

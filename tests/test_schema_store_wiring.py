@@ -6,10 +6,10 @@ SCHEMA_STORE before network fetch, and work correctly with pre-loaded specs.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from api_agent.schema.spec_cache import SCHEMA_STORE
@@ -74,22 +74,21 @@ class TestLoadOpenapiSpecUsesSchemaStore:
         url = "https://api.example.com/openapi.json"
         # SCHEMA_STORE is empty — should fall back to HTTP
 
-        mock_response = AsyncMock()
-        mock_response.text = json.dumps(MINIMAL_OPENAPI_SPEC)
-        mock_response.raise_for_status = lambda: None
+        calls: list[httpx.Request] = []
 
-        mock_client = AsyncMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(request)
+            return httpx.Response(200, json=MINIMAL_OPENAPI_SPEC)
 
         async def mock_get_client(url):
-            return mock_client
+            return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
         monkeypatch.setattr("api_agent.rest.schema_loader.pool.get_http_client", mock_get_client)
 
         result = await load_openapi_spec(url)
 
         assert result == MINIMAL_OPENAPI_SPEC
-        mock_client.get.assert_awaited_once()
+        assert [str(r.url) for r in calls] == [url]
 
     @pytest.mark.asyncio
     async def test_preloaded_spec_skips_version_validation(self, monkeypatch) -> None:
@@ -147,8 +146,12 @@ class TestFetchSchemaContextWithStore:
         spec_with_two_paths = {
             **MINIMAL_OPENAPI_SPEC,
             "paths": {
-                "/users": {"get": {"summary": "List users", "responses": {"200": {"description": "OK"}}}},
-                "/admin": {"get": {"summary": "Admin panel", "responses": {"200": {"description": "OK"}}}},
+                "/users": {
+                    "get": {"summary": "List users", "responses": {"200": {"description": "OK"}}}
+                },
+                "/admin": {
+                    "get": {"summary": "Admin panel", "responses": {"200": {"description": "OK"}}}
+                },
             },
         }
         SCHEMA_STORE._schemas[url] = spec_with_two_paths
@@ -190,7 +193,11 @@ MINIMAL_GRAPHQL_SCHEMA: dict[str, Any] = {
                 "name": "users",
                 "description": "Get all users",
                 "args": [],
-                "type": {"kind": "LIST", "name": None, "ofType": {"kind": "OBJECT", "name": "User"}},
+                "type": {
+                    "kind": "LIST",
+                    "name": None,
+                    "ofType": {"kind": "OBJECT", "name": "User"},
+                },
             }
         ]
     },
@@ -221,7 +228,11 @@ MINIMAL_GRAPHQL_SCHEMA: dict[str, Any] = {
                     "name": "users",
                     "description": "Get all users",
                     "args": [],
-                    "type": {"kind": "LIST", "name": None, "ofType": {"kind": "OBJECT", "name": "User"}},
+                    "type": {
+                        "kind": "LIST",
+                        "name": None,
+                        "ofType": {"kind": "OBJECT", "name": "User"},
+                    },
                 }
             ],
         },
@@ -289,7 +300,11 @@ class TestGraphqlFetchSchemaContextUsesSchemaStore:
                         "name": "users",
                         "description": "Get all users",
                         "args": [],
-                        "type": {"kind": "LIST", "name": None, "ofType": {"kind": "OBJECT", "name": "User"}},
+                        "type": {
+                            "kind": "LIST",
+                            "name": None,
+                            "ofType": {"kind": "OBJECT", "name": "User"},
+                        },
                     },
                     {
                         "name": "adminSettings",

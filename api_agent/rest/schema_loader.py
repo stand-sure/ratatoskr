@@ -11,6 +11,7 @@ import yaml
 from ..pool import pool
 from ..sanitize import sanitize_schema_text
 from ..schema.spec_cache import SCHEMA_STORE
+from ..utils.http import bounded_request
 
 logger = structlog.get_logger(__name__)
 
@@ -41,7 +42,7 @@ async def load_openapi_spec(
 
     try:
         client = await pool.get_http_client(spec_url)
-        resp = await client.get(spec_url, headers=request_headers)
+        resp = await bounded_request(client, "GET", spec_url, headers=request_headers)
         resp.raise_for_status()
         raw = resp.text
 
