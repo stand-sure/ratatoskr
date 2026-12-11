@@ -78,7 +78,7 @@ class TestDefaults:
         assert Settings().TRANSPORT == "streamable-http"
 
     def test_cors_allowed_origins(self):
-        assert Settings().CORS_ALLOWED_ORIGINS == "*"
+        assert Settings().CORS_ALLOWED_ORIGINS == ""
 
     def test_enable_recipes(self):
         assert Settings().ENABLE_RECIPES is True

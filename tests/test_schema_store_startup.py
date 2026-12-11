@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from api_agent.schema.spec_cache import SCHEMA_STORE
@@ -77,16 +77,12 @@ class TestLoadConfiguredSchemas:
         monkeypatch.setattr("api_agent.schema.startup.settings.DEFAULT_API_TYPE", "rest")
 
         # Mock the HTTP fetch
-        mock_response = AsyncMock()
-        mock_response.text = json.dumps(MINIMAL_OPENAPI_SPEC)
-        mock_response.raise_for_status = lambda: None
-        mock_response.headers = {"content-type": "application/json"}
-
-        mock_client = AsyncMock()
-        mock_client.get = AsyncMock(return_value=mock_response)
-
         async def mock_get_client(url):
-            return mock_client
+            return httpx.AsyncClient(
+                transport=httpx.MockTransport(
+                    lambda r: httpx.Response(200, json=MINIMAL_OPENAPI_SPEC)
+                )
+            )
 
         monkeypatch.setattr("api_agent.schema.startup.pool.get_http_client", mock_get_client)
 
@@ -116,7 +112,8 @@ class TestLoadConfiguredSchemas:
         from api_agent.schema.startup import load_configured_schemas
 
         monkeypatch.setattr(
-            "api_agent.schema.startup.settings.DEFAULT_TARGET_URL", "https://api.example.com/graphql"
+            "api_agent.schema.startup.settings.DEFAULT_TARGET_URL",
+            "https://api.example.com/graphql",
         )
         monkeypatch.setattr("api_agent.schema.startup.settings.DEFAULT_API_TYPE", "graphql")
 

@@ -7,6 +7,7 @@ import httpx
 import structlog
 
 from ..pool import pool
+from ..utils.http import bounded_request
 
 logger = structlog.get_logger(__name__)
 
@@ -55,7 +56,9 @@ async def execute_query(
 
     client = await pool.get_http_client(endpoint)
     try:
-        resp = await client.post(
+        resp = await bounded_request(
+            client,
+            "POST",
             endpoint,
             json=payload,
             headers=request_headers,

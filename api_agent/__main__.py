@@ -10,10 +10,12 @@ from typing import Literal, cast
 import structlog
 import uvicorn
 from fastmcp import FastMCP
+from starlette.datastructures import Headers
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .config import settings
 from .executor import _init_temp_file_limit
@@ -30,6 +32,27 @@ configure_logging(log_format=settings.LOG_FORMAT, debug=settings.DEBUG)
 logger = structlog.get_logger(__name__)
 
 SUPPORTED_PROVIDERS = ("openai", "anthropic", "openai-compat")
+
+
+class OriginGuard:
+    """Reject browser requests whose Origin is not allowed (incl. DNS rebinding).
+
+    CORS alone only stops the browser from *reading* responses; a cross-site page
+    could still make a local server act. Requests without an Origin header
+    (non-browser MCP clients) pass through.
+    """
+
+    def __init__(self, app: ASGIApp, allowed: list[str]) -> None:
+        self.app = app
+        self.allowed = allowed
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and "*" not in self.allowed:
+            origin = Headers(scope=scope).get("origin")
+            if origin and origin not in self.allowed:
+                await PlainTextResponse("Origin not allowed", status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -126,10 +149,11 @@ def create_app():
     register_all_tools(mcp)
     mcp.add_middleware(DynamicToolNamingMiddleware())
 
-    cors_origins = [o.strip() for o in settings.CORS_ALLOWED_ORIGINS.split(",")]
+    cors_origins = [o.strip() for o in settings.CORS_ALLOWED_ORIGINS.split(",") if o.strip()]
     # CORS spec forbids credentials with wildcard origins
     allow_credentials = "*" not in cors_origins
     middleware = [
+        Middleware(OriginGuard, allowed=cors_origins),  # type: ignore[arg-type]
         Middleware(
             CORSMiddleware,  # type: ignore[arg-type]  # Starlette middleware typing
             allow_origins=cors_origins,
