@@ -117,7 +117,7 @@ Three public APIs included — just bring an LLM key:
 # Set your LLM key (Anthropic by default, or override with API_AGENT_PROVIDER=openai)
 export ANTHROPIC_API_KEY="your_key"
 
-# Launch all three demo instances
+# Launch all three demo instances (ratatoskr-multi, see "Running multiple APIs")
 ./samples/run-demos.sh
 ```
 
@@ -125,13 +125,13 @@ Then connect [MCP Inspector](https://github.com/modelcontextprotocol/inspector) 
 
 ```bash
 # Star Wars (GraphQL) — characters, films, planets, species, starships
-npx @modelcontextprotocol/inspector --transport http --server-url http://localhost:3941/mcp
+npx @modelcontextprotocol/inspector --transport http --server-url http://127.0.0.1:3941/mcp
 
 # Dad Jokes (GraphQL) — random jokes, search
-npx @modelcontextprotocol/inspector --transport http --server-url http://localhost:3942/mcp
+npx @modelcontextprotocol/inspector --transport http --server-url http://127.0.0.1:3942/mcp
 
 # NASA APOD (REST) — Astronomy Picture of the Day
-npx @modelcontextprotocol/inspector --transport http --server-url http://localhost:3943/mcp
+npx @modelcontextprotocol/inspector --transport http --server-url http://127.0.0.1:3943/mcp
 ```
 
 **Sample questions to try:**
@@ -142,6 +142,59 @@ npx @modelcontextprotocol/inspector --transport http --server-url http://localho
 | Star Wars | *"Which planet has the most characters? Show top 5"* |
 | Dad Jokes | *"Find me jokes about cats"* |
 | NASA APOD | *"What was the astronomy picture on 2024-01-01?"* |
+
+## Running multiple APIs
+
+Two ways to serve several APIs:
+
+| | One instance, many APIs | One instance per API (recommended) |
+|---|---|---|
+| How | MCP client config sends `X-Target-URL`, `X-Target-Headers`, ... per server entry | each instance has `API_AGENT_DEFAULT_*` set; the client config is just a URL |
+| Credentials | live in every client's config | live only on the server, per instance |
+| Isolation | shared allowlists, recipes, model | each instance has its own `ALLOWED_TARGET_HOSTS`, endpoint allowlist, recipe store, model |
+
+### `ratatoskr-multi` (no Docker)
+
+Describe the instances in a TOML file ([`samples/demo-instances.toml`](samples/demo-instances.toml); JSON Schema: `ratatoskr-multi schema` or [`samples/ratatoskr-instances.schema.json`](samples/ratatoskr-instances.schema.json)):
+
+```toml
+version = 1
+
+[defaults]
+provider = "anthropic"   # LLM key comes from the environment (ANTHROPIC_API_KEY)
+base_port = 3941         # instances without `port` get 3941, 3942, ...
+
+[[instance]]
+name = "billing"                                  # [a-z][a-z0-9_-]*
+type = "rest"                                     # graphql | rest | grpc | mcp
+url = "https://docs.example.com/billing/openapi.json"
+base_url = "https://api.example.com/billing"      # only if not the spec's own origin
+headers = { Authorization = "Bearer ${BILLING_TOKEN}" }
+allow_endpoints = ["GET /invoices*"]              # optional, narrows what the LLM can call
+```
+
+```bash
+fnox exec -- ratatoskr-multi up instances.toml          # or: export BILLING_TOKEN=...; ratatoskr-multi up ...
+ratatoskr-multi mcp-config instances.toml --format claude   # prints `claude mcp add ...` lines
+ratatoskr-multi mcp-config instances.toml                   # or mcpServers JSON for other clients
+```
+
+What it does for each instance:
+
+- binds to `127.0.0.1` (set `defaults.host` to change) and checks the port is free
+- sets `ALLOWED_TARGET_HOSTS` to the hosts of `url` and `base_url` (add more with `allowed_hosts`), so its credentials cannot be sent elsewhere
+- gives it its own recipe store under `defaults.state_dir` (`~/.cache/ratatoskr/instances/<name>/`)
+- waits for every `/health`, prefixes each log line with `[name]`, and stops all instances on Ctrl+C or if one exits
+
+`${VAR}` in the file is filled from **your** environment when you run `up` (an undefined variable is an error), so keep secrets out of the file. This is separate from the client-header placeholders (`API_AGENT_HEADER_ENV_INTERPOLATION`), which instances do not enable. Instances also read a `.env` file in the directory you start from, so run `up` from a directory without one unless you mean it to apply to every instance.
+
+### Docker Compose
+
+[`docker-compose.yml`](docker-compose.yml) is a template with one service per API (loopback-only ports, read-only root filesystem, the image's own health check). Copy a service block per API.
+
+### Kubernetes
+
+Deploy one Deployment/Service per API from [`deploy/`](deploy/), each with its own `API_AGENT_DEFAULT_*`, `API_AGENT_ALLOWED_TARGET_HOSTS` and secret.
 
 ## More Examples
 

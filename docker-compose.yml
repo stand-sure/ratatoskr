@@ -1,23 +1,43 @@
-version: '3.8'
+# One ratatoskr container per API. Each holds only its own API's credentials and
+# exposes a plain URL to MCP clients. Copy a service block to add another API.
+#
+#   export ANTHROPIC_API_KEY=...            # never commit keys; `fnox exec -- docker compose up`
+#   docker compose up -d
+#   claude mcp add --transport http starwars http://127.0.0.1:3941/mcp
+#   claude mcp add --transport http nasa     http://127.0.0.1:3943/mcp
+#
+# Without Docker, `ratatoskr-multi up samples/demo-instances.toml` does the same.
+
+x-ratatoskr: &ratatoskr
+  image: ghcr.io/stand-sure/ratatoskr:latest
+  restart: unless-stopped
+  read_only: true                 # the image needs only /tmp to be writable
+  tmpfs: [/tmp]
+  environment: &common-env
+    API_AGENT_PROVIDER: anthropic
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY}
+  # Health is checked by the image's own HEALTHCHECK (healthcheck.sh).
 
 services:
-  api-agent:
-    build: .
-    ports:
-      - "3000:3000"
+  starwars:
+    <<: *ratatoskr
+    ports: ["127.0.0.1:3941:3000"]   # loopback only
     environment:
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
-      - API_AGENT_MODEL_NAME=${API_AGENT_MODEL_NAME:-gpt-5.2}
-      - API_AGENT_HOST=0.0.0.0
-      - API_AGENT_PORT=3000
-      - API_AGENT_CORS_ALLOWED_ORIGINS=*
-    volumes:
-      - ./data:/app/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
+      <<: *common-env
+      API_AGENT_MCP_NAME: Star Wars
+      API_AGENT_DEFAULT_API_TYPE: graphql
+      API_AGENT_DEFAULT_TARGET_URL: https://swapi-graphql.netlify.app/.netlify/functions/graphql
+      API_AGENT_ALLOWED_TARGET_HOSTS: swapi-graphql.netlify.app
+
+  nasa:
+    <<: *ratatoskr
+    ports: ["127.0.0.1:3943:3000"]
+    environment:
+      <<: *common-env
+      API_AGENT_MCP_NAME: NASA APOD
+      API_AGENT_DEFAULT_API_TYPE: rest
+      API_AGENT_DEFAULT_TARGET_URL: https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/nasa.gov/apod/1.0.0/openapi.yaml
+      API_AGENT_DEFAULT_BASE_URL: https://api.nasa.gov/planetary?api_key=${NASA_API_KEY:-DEMO_KEY}
+      API_AGENT_DEFAULT_TARGET_HEADERS: '{"Accept": "application/json"}'
+      # Spec host and API host differ; both must be allowed.
+      API_AGENT_ALLOWED_TARGET_HOSTS: raw.githubusercontent.com,api.nasa.gov

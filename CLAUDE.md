@@ -34,6 +34,14 @@ uv run ruff format api_agent/        # Format
 uv run ty check                      # Type check
 ```
 
+**Multiple APIs (one instance per API):**
+```bash
+uv run ratatoskr-multi validate samples/demo-instances.toml   # TOML; schema: ratatoskr-multi schema
+uv run ratatoskr-multi up samples/demo-instances.toml         # 127.0.0.1, per-instance hosts/recipes
+uv run ratatoskr-multi mcp-config samples/demo-instances.toml --format claude
+```
+Write the TOML directly (see README "Running multiple APIs"); `${VAR}` is filled from the launcher's env, never put secrets in the file. Code: `api_agent/multi.py`; `samples/ratatoskr-instances.schema.json` must match `multi.SCHEMA` (test enforces).
+
 **Docker:**
 ```bash
 docker build -t ratatoskr .

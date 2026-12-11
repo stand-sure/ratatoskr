@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/stand-sure/ratatoskr/samples/ratatoskr-instances.schema.json",
+  "title": "ratatoskr-multi instances file",
+  "description": "Several single-API ratatoskr instances. ${VAR} in strings is filled from the launcher's environment at start-up.",
+  "type": "object",
+  "required": [
+    "version",
+    "instance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "description": "Bind address."
+        },
+        "base_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3941
+        },
+        "provider": {
+          "enum": [
+            "openai",
+            "anthropic",
+            "openai-compat"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "state_dir": {
+          "type": "string",
+          "default": "~/.cache/ratatoskr/instances"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra API_AGENT_* env for every instance."
+        }
+      }
+    },
+    "instance": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "url"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+          },
+          "title": {
+            "type": "string",
+            "description": "MCP server name (default: name)."
+          },
+          "type": {
+            "enum": [
+              "graphql",
+              "rest",
+              "grpc",
+              "mcp"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "GraphQL endpoint, OpenAPI spec URL, ..."
+          },
+          "base_url": {
+            "type": "string",
+            "description": "REST API base URL if not the spec's."
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Headers sent to the target API."
+          },
+          "allow_endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Endpoint allowlist globs."
+          },
+          "allowed_hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra target hosts (url/base_url hosts are implied)."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Default: base_port + position."
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
