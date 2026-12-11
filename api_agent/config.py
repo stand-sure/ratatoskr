@@ -150,6 +150,10 @@ class Settings(BaseSettings):
     DEFAULT_API_TYPE: str = ""  # "graphql", "rest", or "grpc"
     DEFAULT_BASE_URL: str = ""  # REST base URL override
     DEFAULT_TARGET_HEADERS: str = ""  # JSON object, e.g. '{"Accept": "application/json"}'
+    # Fill ${NAME} in X-Target-URL / X-Base-URL / X-Target-Headers values from the
+    # server env var API_AGENT_HDR_<NAME>. Off by default; only the API_AGENT_HDR_
+    # prefix is readable, so clients can never pull other server secrets.
+    HEADER_ENV_INTERPOLATION: bool = False
     SCHEMA_CACHE_DIR: str = ""  # empty = no disk cache; path for HTTP schema disk caching
 
     # Endpoint allowlist (empty = all endpoints exposed, backwards compatible)

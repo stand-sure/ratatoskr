@@ -372,6 +372,26 @@ uv run api-agent --provider openai-compat \
 
 `X-Poll-Paths` enables polling guidance/tooling; `X-Allow-Unsafe-Paths` controls unsafe method allowlist.
 
+#### Environment placeholders (`${NAME}`)
+
+To keep secrets and per-environment URLs out of version-controlled MCP client configs, set
+`API_AGENT_HEADER_ENV_INTERPOLATION=true` on the server. `${NAME}` in `X-Target-URL`,
+`X-Base-URL` and `X-Target-Headers` values is then filled from the server env var
+`API_AGENT_HDR_<NAME>`:
+
+```bash
+API_AGENT_HEADER_ENV_INTERPOLATION=true
+API_AGENT_HDR_MY_TOKEN=s3cret
+```
+```json
+{ "headers": { "X-Target-Headers": "{\"Authorization\": \"Bearer ${MY_TOKEN}\"}" } }
+```
+
+Only `API_AGENT_HDR_*` variables are readable — header values come from the client, so
+`${API_AGENT_API_KEY}` (or any other unprefixed name) is left untouched rather than handing
+server secrets to a client-chosen host. Unknown names stay literal. Expanded URLs still pass
+the SSRF checks, and other headers are never expanded.
+
 **Escaping quick check (same for both headers):**
 - wrong: `"X-Allow-Unsafe-Paths": "["/search"]"`
 - right: `"X-Allow-Unsafe-Paths": "[\"/search\"]"`
@@ -426,6 +446,7 @@ CLI arguments override environment variables.
 | `API_AGENT_ALLOW_ENDPOINTS_GRAPHQL` | No  | -                         | CSV glob patterns for GraphQL endpoint allowlist |
 | `API_AGENT_ALLOW_ENDPOINTS_GRPC` | No     | -                         | CSV glob patterns for gRPC endpoint allowlist |
 | `API_AGENT_PROFILE`            | No       | -                         | Config profile (`local` = relax for local dev) |
+| `API_AGENT_HEADER_ENV_INTERPOLATION` | No | false                    | Fill `${NAME}` in target URL/headers from `API_AGENT_HDR_<NAME>` ([details](#environment-placeholders-name)) |
 | `API_AGENT_SCHEMA_REDUCTION_PROVIDER` | No | (inherits `PROVIDER`)    | LLM provider for schema reduction  |
 | `API_AGENT_SCHEMA_REDUCTION_MODEL` | No    | (provider default)        | Model for schema reduction         |
 | `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM   |
