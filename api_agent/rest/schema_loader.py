@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import structlog
 import yaml
@@ -67,25 +68,45 @@ async def load_openapi_spec(
         return {}
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parsed = urlparse(url)
+    port = parsed.port or {"http": 80, "https": 443}.get(parsed.scheme)
+    return parsed.scheme.lower(), (parsed.hostname or "").lower(), port
+
+
 def get_base_url_from_spec(spec: dict[str, Any], spec_url: str = "") -> str:
-    """Extract base URL from OpenAPI spec's servers[0], or derive from spec URL."""
+    """Base URL from the spec's servers[0], resolved against and confined to the spec's origin.
+
+    Target headers (credentials) are sent to this URL, so a remote spec may only
+    point at its own origin; a server on another origin is ignored (set
+    X-Base-URL / DEFAULT_BASE_URL explicitly — those are validated). Specs that
+    were not fetched over http(s) — operator-configured local files — are trusted.
+    """
+    remote = urlparse(spec_url).scheme in ("http", "https")
+    spec_origin = ""
+    if remote:
+        parsed = urlparse(spec_url)
+        spec_origin = f"{parsed.scheme}://{parsed.netloc}"
+
     servers = spec.get("servers", [])
     if isinstance(servers, list) and servers:
         first = servers[0]
-        if isinstance(first, dict):
-            url = first.get("url", "")
-            if isinstance(url, str):
+        url = first.get("url", "") if isinstance(first, dict) else ""
+        if isinstance(url, str) and url:
+            if not remote:
                 return url
+            resolved = urljoin(spec_url, url)
+            if _origin(resolved) == _origin(spec_url):
+                return resolved
+            logger.warning(
+                "openapi_server_cross_origin_ignored",
+                server_origin="{}://{}".format(*_origin(resolved)[:2]),
+                spec_origin=spec_origin,
+                hint="set X-Base-URL or API_AGENT_DEFAULT_BASE_URL to use it",
+            )
 
     # Fallback: derive from spec URL (e.g., https://api.example.com/openapi.json -> https://api.example.com)
-    if spec_url:
-        from urllib.parse import urlparse
-
-        parsed = urlparse(spec_url)
-        if parsed.scheme and parsed.netloc:
-            return f"{parsed.scheme}://{parsed.netloc}"
-
-    return ""
+    return spec_origin
 
 
 def _infer_string_format(field_name: str) -> str:

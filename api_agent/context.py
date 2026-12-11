@@ -198,6 +198,31 @@ def _parse_allow_endpoints(raw: str | None) -> tuple[str, ...] | None:
     return tuple(parsed)
 
 
+def _default_target_headers(client_target_url: str | None, client_base_url: str | None) -> str:
+    """Return DEFAULT_TARGET_HEADERS only if the client has not redirected the request.
+
+    The defaults are operator credentials for the default target. If the client
+    supplies its own X-Target-URL or X-Base-URL (other than the configured
+    defaults), attaching them would send those credentials to a host the client
+    chose, so they are withheld.
+    """
+    defaults = settings.DEFAULT_TARGET_HEADERS
+    if not defaults:
+        return "{}"
+    redirected = [
+        name
+        for name, given, default in (
+            ("X-Target-URL", client_target_url, settings.DEFAULT_TARGET_URL),
+            ("X-Base-URL", client_base_url, settings.DEFAULT_BASE_URL),
+        )
+        if given and given != default
+    ]
+    if redirected:
+        logger.warning("default_target_headers_withheld", overridden=redirected)
+        return "{}"
+    return defaults
+
+
 def get_request_context() -> RequestContext:
     """Extract context from current request headers.
 
@@ -226,11 +251,15 @@ def get_request_context() -> RequestContext:
     set_request_id(request_id)
 
     # Fall back to config defaults when headers are omitted (single-API mode)
-    target_url = headers.get("x-target-url") or settings.DEFAULT_TARGET_URL or None
+    client_target_url = headers.get("x-target-url")
+    client_base_url = headers.get("x-base-url")
+    target_url = client_target_url or settings.DEFAULT_TARGET_URL or None
     api_type = headers.get("x-api-type") or settings.DEFAULT_API_TYPE or None
-    target_headers_raw = headers.get("x-target-headers") or settings.DEFAULT_TARGET_HEADERS or "{}"
+    target_headers_raw = headers.get("x-target-headers") or _default_target_headers(
+        client_target_url, client_base_url
+    )
     allow_unsafe_paths_raw = headers.get("x-allow-unsafe-paths") or "[]"
-    base_url_raw = headers.get("x-base-url") or settings.DEFAULT_BASE_URL or None
+    base_url_raw = client_base_url or settings.DEFAULT_BASE_URL or None
     include_result_raw = headers.get("x-include-result", "false")
     poll_paths_raw = headers.get("x-poll-paths") or "[]"
     grpc_allow_unsafe_rpcs_raw = headers.get("x-allow-unsafe-rpcs") or "[]"
@@ -263,6 +292,10 @@ def get_request_context() -> RequestContext:
 
     # SSRF protection: validate URL before using it
     validate_target_url(target_url, api_type)
+    # REST calls go to the base URL with the target headers attached, so it gets
+    # the same scheme / private-IP / ALLOWED_TARGET_HOSTS checks as the target.
+    if base_url and api_type == "rest":
+        validate_target_url(base_url, api_type)
 
     try:
         target_headers = json.loads(target_headers_raw)

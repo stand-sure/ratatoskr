@@ -347,6 +347,14 @@ uv run api-agent --provider openai-compat \
 | `X-Include-Result`     | No       | Include full uncapped `result` field in output             |
 | `X-Allow-Endpoints`    | No       | JSON array of glob patterns narrowing the endpoint allowlist (fails closed: `[]` or invalid blocks all) |
 
+#### Where credentials can go
+
+Target headers carry credentials, so the URLs they travel to are checked:
+
+- `X-Base-URL` (and `API_AGENT_DEFAULT_BASE_URL`) gets the same checks as `X-Target-URL`: allowed scheme, no private/metadata IPs, and `API_AGENT_ALLOWED_TARGET_HOSTS` when set. For REST, list both the spec host and the API host there.
+- An OpenAPI `servers` entry is used only if it is on the spec's own origin (relative entries are resolved against the spec URL). A server on another origin is ignored with a `openapi_server_cross_origin_ignored` warning; set `X-Base-URL` or `API_AGENT_DEFAULT_BASE_URL` to use it. Specs loaded from local files are trusted.
+- `API_AGENT_DEFAULT_TARGET_HEADERS` are sent only to the default target: if a client supplies its own `X-Target-URL` or `X-Base-URL`, the defaults are withheld (`default_target_headers_withheld`).
+
 #### Header value examples
 
 `X-Allow-Unsafe-Paths` and `X-Poll-Paths` use the same escaping format: JSON array encoded as a header string.
