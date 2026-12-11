@@ -45,6 +45,7 @@ prometheus = [
 
 [project.scripts]
 api-agent = "api_agent.__main__:main"
+ratatoskr-multi = "api_agent.multi:main"
 
 [project.urls]
 Homepage = "https://github.com/stand-sure/ratatoskr"

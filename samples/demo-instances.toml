@@ -1,0 +1,36 @@
+# Demo instances for ratatoskr-multi (no credentials needed beyond your LLM key).
+#
+#   export ANTHROPIC_API_KEY=...        # or OPENAI_API_KEY with provider = "openai"
+#   ratatoskr-multi up samples/demo-instances.toml
+#   ratatoskr-multi mcp-config samples/demo-instances.toml --format claude
+#
+# Schema: `ratatoskr-multi schema` or samples/ratatoskr-instances.schema.json
+
+version = 1
+
+[defaults]
+provider = "anthropic"
+host = "127.0.0.1"
+base_port = 3941          # instances without `port` get 3941, 3942, ...
+
+[[instance]]
+name = "starwars"
+title = "Star Wars"
+type = "graphql"
+url = "https://swapi-graphql.netlify.app/.netlify/functions/graphql"
+
+[[instance]]
+name = "dadjokes"
+title = "Dad Jokes"
+type = "graphql"
+url = "https://icanhazdadjoke.com/graphql"
+
+[[instance]]
+name = "nasa"
+title = "NASA APOD"
+type = "rest"
+# The spec lives on GitHub; the API itself is on api.nasa.gov, so name it explicitly.
+url = "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/nasa.gov/apod/1.0.0/openapi.yaml"
+base_url = "https://api.nasa.gov/planetary?api_key=${NASA_API_KEY}"
+headers = { Accept = "application/json" }
+

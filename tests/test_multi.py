@@ -1,0 +1,216 @@
+"""ratatoskr-multi: instances file validation, env mapping, client config, real run."""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from api_agent import multi
+from api_agent.multi import ConfigError, parse_config
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _cfg(**extra) -> dict:
+    data = {
+        "version": 1,
+        "instance": [{"name": "swapi", "type": "graphql", "url": "https://swapi.example/graphql"}],
+    }
+    data.update(extra)
+    return data
+
+
+# --- validation ---------------------------------------------------------------
+
+
+def test_minimal_config_defaults() -> None:
+    cfg = parse_config(_cfg())
+    assert cfg.host == "127.0.0.1"
+    assert cfg.instances[0].port == 3941
+
+
+def test_ports_follow_base_port() -> None:
+    data = _cfg(defaults={"base_port": 5000})
+    data["instance"].append({"name": "b", "type": "rest", "url": "https://b.example/spec.json"})
+    assert [i.port for i in parse_config(data).instances] == [5000, 5001]
+
+
+def test_reports_every_problem_at_once() -> None:
+    data = {
+        "version": 2,
+        "bogus": 1,
+        "instance": [
+            {"name": "Bad Name", "type": "soap", "url": ""},
+            {"name": "x", "type": "rest", "url": "u", "port": 3942, "extra": True},
+            {"name": "x", "type": "rest", "url": "u", "port": 3942},
+        ],
+    }
+    with pytest.raises(ConfigError) as e:
+        parse_config(data)
+    msg = str(e.value)
+    for needle in (
+        "'version' must be 1",
+        "unknown key 'bogus'",
+        "'name' must match",
+        "'type' must be one of",
+        "'url' is required",
+        "unknown key 'extra'",
+        "duplicate instance name(s): x",
+        "duplicate instance port(s): 3942",
+    ):
+        assert needle in msg
+
+
+def test_sample_file_is_valid() -> None:
+    cfg = multi.load_config(REPO / "samples" / "demo-instances.toml")
+    assert [i.name for i in cfg.instances] == ["starwars", "dadjokes", "nasa"]
+
+
+def test_committed_schema_matches_code() -> None:
+    committed = json.loads((REPO / "samples" / "ratatoskr-instances.schema.json").read_text())
+    assert committed == multi.SCHEMA
+
+
+# --- env mapping ----------------------------------------------------------------
+
+
+def test_instance_env_mapping(tmp_path: Path) -> None:
+    data = _cfg(defaults={"provider": "anthropic", "state_dir": str(tmp_path), "env": {"A": "1"}})
+    data["instance"][0].update(
+        title="Star Wars",
+        headers={"Authorization": "Bearer ${TOKEN}"},
+        allow_endpoints=["Query.person*", "Query.allPeople"],
+        allowed_hosts=["cdn.example"],
+        env={"A": "2"},
+    )
+    cfg = parse_config(data)
+    env = multi.instance_env(cfg, cfg.instances[0], {"TOKEN": "s3cret"})
+    assert env["API_AGENT_HOST"] == "127.0.0.1"
+    assert env["API_AGENT_PORT"] == "3941"
+    assert env["API_AGENT_MCP_NAME"] == "Star Wars"
+    assert env["API_AGENT_DEFAULT_TARGET_URL"] == "https://swapi.example/graphql"
+    assert env["API_AGENT_DEFAULT_API_TYPE"] == "graphql"
+    assert json.loads(env["API_AGENT_DEFAULT_TARGET_HEADERS"]) == {"Authorization": "Bearer s3cret"}
+    assert env["API_AGENT_ALLOWED_TARGET_HOSTS"] == "swapi.example,cdn.example"
+    assert env["API_AGENT_ALLOW_ENDPOINTS_GRAPHQL"] == "Query.person*,Query.allPeople"
+    assert env["API_AGENT_RECIPE_SQLITE_PATH"] == str(tmp_path / "swapi" / "recipes.db")
+    assert env["API_AGENT_PROVIDER"] == "anthropic"
+    assert env["A"] == "2"  # instance env wins over defaults
+    assert "API_AGENT_HEADER_ENV_INTERPOLATION" not in env
+
+
+def test_rest_base_url_host_is_allowed() -> None:
+    data = _cfg()
+    data["instance"][0].update(
+        type="rest", url="https://raw.example/spec.yaml", base_url="https://api.example/v1"
+    )
+    cfg = parse_config(data)
+    env = multi.instance_env(cfg, cfg.instances[0], {})
+    assert env["API_AGENT_ALLOWED_TARGET_HOSTS"] == "raw.example,api.example"
+    assert env["API_AGENT_DEFAULT_BASE_URL"] == "https://api.example/v1"
+
+
+def test_undefined_variable_is_an_error() -> None:
+    data = _cfg()
+    data["instance"][0]["headers"] = {"Authorization": "Bearer ${NOPE}"}
+    cfg = parse_config(data)
+    with pytest.raises(ConfigError, match="undefined variable.*NOPE"):
+        multi.instance_env(cfg, cfg.instances[0], {})
+
+
+# --- client config --------------------------------------------------------------
+
+
+def test_mcp_config_and_claude_commands() -> None:
+    cfg = parse_config(_cfg(defaults={"host": "0.0.0.0"}))
+    assert multi.mcp_config(cfg) == {
+        "mcpServers": {"swapi": {"type": "http", "url": "http://127.0.0.1:3941/mcp"}}
+    }
+    assert multi.claude_commands(cfg) == [
+        "claude mcp add --transport http swapi http://127.0.0.1:3941/mcp"
+    ]
+
+
+# --- real run -------------------------------------------------------------------
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _get(url: str) -> int:
+    with urllib.request.urlopen(url, timeout=5) as resp:
+        return resp.status
+
+
+def test_up_starts_and_stops_instances(tmp_path: Path) -> None:
+    ports = [_free_port(), _free_port()]
+    dead = "http://127.0.0.1:9/graphql"  # refused at once; start-up schema load is non-fatal
+    (tmp_path / "instances.toml").write_text(
+        f"""
+version = 1
+[defaults]
+state_dir = "{tmp_path / "state"}"
+[[instance]]
+name = "one"
+type = "graphql"
+url = "{dead}"
+port = {ports[0]}
+[[instance]]
+name = "two"
+type = "graphql"
+url = "{dead}"
+port = {ports[1]}
+"""
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("API_AGENT_")}
+    env["OPENAI_API_KEY"] = "dummy"
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "api_agent.multi", "up", "instances.toml"],
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    lines: queue.Queue[str] = queue.Queue()
+    stdout = proc.stdout
+    assert stdout is not None
+    threading.Thread(target=lambda: [lines.put(ln) for ln in stdout], daemon=True).start()
+    seen: list[str] = []
+    try:
+        deadline = time.monotonic() + 90
+        while not any("all instances ready" in ln for ln in seen):
+            assert proc.poll() is None, "".join(seen)
+            assert time.monotonic() < deadline, "".join(seen)
+            try:
+                seen.append(lines.get(timeout=1))
+            except queue.Empty:
+                pass
+        for port in ports:
+            assert _get(f"http://127.0.0.1:{port}/health") == 200
+        assert any(ln.startswith("[one]") for ln in seen)
+        assert any(ln.startswith("[two]") for ln in seen)
+
+        proc.send_signal(signal.SIGINT)
+        assert proc.wait(timeout=30) == 0
+        for port in ports:
+            with socket.socket() as s:
+                assert s.connect_ex(("127.0.0.1", port)) != 0, f"port {port} still open"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()

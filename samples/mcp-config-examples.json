@@ -25,10 +25,10 @@
       "_comment": "icanhazdadjoke.com REST — random jokes, search, lookup by ID. No auth needed. NOTE: spec URL requires the repo to be accessible; prefer dad-jokes-graphql for simplicity.",
       "url": "http://localhost:3000/mcp",
       "headers": {
-        "X-Target-URL": "https://raw.githubusercontent.com/innago-property-management/ratatoskr/main/samples/dad-jokes-openapi.json",
+        "X-Target-URL": "https://raw.githubusercontent.com/stand-sure/ratatoskr/main/samples/dad-jokes-openapi.json",
         "X-API-Type": "rest",
         "X-API-Name": "dadjokes",
-        "X-Target-Headers": "{\"Accept\": \"application/json\", \"User-Agent\": \"ratatoskr-demo (https://github.com/innago-property-management/ratatoskr)\"}"
+        "X-Target-Headers": "{\"Accept\": \"application/json\", \"User-Agent\": \"ratatoskr-demo (https://github.com/stand-sure/ratatoskr)\"}"
       }
     },
     "dad-jokes-graphql": {
