@@ -58,6 +58,11 @@ url = "http://localhost:5082/graphql"
 env = { API_AGENT_BLOCK_PRIVATE_IPS = "false" }
 ```
 
+Without it, `ratatoskr-multi validate` and `up` stop with "host '...' is a private
+address" when the host is `localhost`, `*.localhost` or a private IP. They don't
+look names up, so another name that resolves to a private address only fails at
+query time.
+
 Prefer this to `API_AGENT_PROFILE = "local"` in `[defaults]`, which turns the block
 off for every instance and also changes logging and schema reduction.
 

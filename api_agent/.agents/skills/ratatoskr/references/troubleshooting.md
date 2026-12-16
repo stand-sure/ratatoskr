@@ -2,7 +2,8 @@
 
 | Message or symptom | Cause and fix |
 |---|---|
-| `Host 'localhost' resolves to private/internal IP: ...` or `Private/internal IP addresses are blocked: ...` | The target is on this machine or a private network. Add `env = { API_AGENT_BLOCK_PRIVATE_IPS = "false" }` to that instance (setup.md). |
+| `instance '...': host '...' is a private address, which ratatoskr blocks by default` (from `validate` or `up`) | The instance's `url` or `base_url` is `localhost`, `*.localhost` or a private IP. Add `env = { API_AGENT_BLOCK_PRIVATE_IPS = "false" }` to that instance if the user means to reach it (setup.md). |
+| `Host 'localhost' resolves to private/internal IP: ...` or `Private/internal IP addresses are blocked: ...` | At query time: the target is on this machine or a private network. Add `env = { API_AGENT_BLOCK_PRIVATE_IPS = "false" }` to that instance (setup.md). |
 | `Host '...' not in allowed target hosts` | The agent tried a host outside the instance's allowlist, often a REST API on a different host from its spec. Set `base_url`, or add the host to `allowed_hosts`. |
 | `instance '...': undefined variable(s): ...` | A `${VAR}` in the file isn't set in the shell running `ratatoskr-multi`. Export it or run under `fnox exec --`. Don't paste the value into the file. |
 | `ratatoskr-multi: port(s) already in use: name:port` | Something else is on that port. Pick another `port` or `base_port`. |

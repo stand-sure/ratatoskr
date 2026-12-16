@@ -15,23 +15,13 @@ from fastmcp.server.dependencies import get_http_headers
 from .config import settings
 from .exceptions import APIAgentError
 from .logging import set_request_id
+from .netcheck import is_private_ip
 
 logger = structlog.get_logger(__name__)
 
 _UUID4_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.I
 )
-
-_PRIVATE_NETWORKS = [
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("169.254.0.0/16"),
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),
-    ipaddress.ip_network("fe80::/10"),
-]
 
 
 HEADER_ENV_PREFIX = "API_AGENT_HDR_"
@@ -118,31 +108,17 @@ def validate_target_url(url: str, api_type: str) -> str:
     if settings.BLOCK_PRIVATE_IPS:
         try:
             ip = ipaddress.ip_address(hostname)
-            # Unwrap IPv4-mapped IPv6 (e.g. ::ffff:10.0.0.1 → 10.0.0.1)
-            check_ip = getattr(ip, "ipv4_mapped", None) or ip
-            for network in _PRIVATE_NETWORKS:
-                try:
-                    if check_ip in network:
-                        raise MissingHeaderError(
-                            f"Private/internal IP addresses are blocked: {hostname}"
-                        )
-                except TypeError:
-                    continue  # IPv4/IPv6 version mismatch — skip this network
+            if is_private_ip(ip):
+                raise MissingHeaderError(f"Private/internal IP addresses are blocked: {hostname}")
         except ValueError:
             # DNS name, not an IP literal — resolve and check each address
             try:
                 addrinfo = socket.getaddrinfo(hostname, None)
                 for _family, _type, _proto, _canonname, sockaddr in addrinfo:
-                    resolved_ip = ipaddress.ip_address(sockaddr[0])
-                    check_ip = getattr(resolved_ip, "ipv4_mapped", None) or resolved_ip
-                    for network in _PRIVATE_NETWORKS:
-                        try:
-                            if check_ip in network:
-                                raise MissingHeaderError(
-                                    f"Host '{hostname}' resolves to private/internal IP: {sockaddr[0]}"
-                                )
-                        except TypeError:
-                            continue
+                    if is_private_ip(ipaddress.ip_address(sockaddr[0])):
+                        raise MissingHeaderError(
+                            f"Host '{hostname}' resolves to private/internal IP: {sockaddr[0]}"
+                        )
             except socket.gaierror:
                 pass  # DNS resolution failed — connection will fail later
 
