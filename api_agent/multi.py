@@ -20,6 +20,7 @@ unrelated to the client-header ``${NAME}`` placeholders
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -38,6 +39,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import skill
+from .netcheck import is_private_ip
 
 FORMAT_VERSION = 1
 API_TYPES = ("graphql", "rest", "grpc", "mcp")
@@ -315,7 +317,56 @@ def instance_env(cfg: Config, inst: Instance, environ: dict[str, str]) -> dict[s
         raise ConfigError(
             f"instance '{inst.name}': undefined variable(s): {', '.join(sorted(missing))}"
         )
+    # Instances read ./.env below real env vars (Settings env_file), so count it too.
+    effective = {**_dotenv(Path(".env")), **environ, **env}
+    _check_private_targets(inst.name, [_host_of(url), _host_of(base_url)], effective)
     return env
+
+
+_FALSE = {"0", "off", "f", "false", "n", "no"}
+
+
+def _dotenv(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    from dotenv import dotenv_values  # pydantic-settings dependency
+
+    return {k: v for k, v in dotenv_values(path).items() if v is not None}
+
+
+def _blocks_private_ips(effective: dict[str, str]) -> bool:
+    """Whether an instance started with *effective* env keeps BLOCK_PRIVATE_IPS on.
+
+    Mirrors Settings: an explicit API_AGENT_BLOCK_PRIVATE_IPS wins, else
+    API_AGENT_PROFILE=local turns it off, else it is on. Keys are case-insensitive.
+    """
+    folded = {k.upper(): v for k, v in effective.items()}
+    explicit = folded.get("API_AGENT_BLOCK_PRIVATE_IPS")
+    if explicit is not None:
+        return explicit.strip().lower() not in _FALSE
+    return folded.get("API_AGENT_PROFILE", "").strip().lower() != "local"
+
+
+def _is_private_host(host: str) -> bool:
+    """Loopback/private by name or IP literal. No DNS lookup: validate stays offline."""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return is_private_ip(ipaddress.ip_address(host))
+    except ValueError:
+        return False
+
+
+def _check_private_targets(name: str, hosts: list[str], effective: dict[str, str]) -> None:
+    if not _blocks_private_ips(effective):
+        return
+    for host in hosts:
+        if host and _is_private_host(host):
+            raise ConfigError(
+                f"instance '{name}': host '{host}' is a private address, which ratatoskr "
+                "blocks by default, so every query would fail. If you mean to reach it, "
+                'add to this instance: env = { "API_AGENT_BLOCK_PRIVATE_IPS" = "false" }'
+            )
 
 
 # --- client config -----------------------------------------------------------

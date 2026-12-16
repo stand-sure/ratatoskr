@@ -22,6 +22,12 @@ from api_agent.multi import ConfigError, parse_config
 REPO = Path(__file__).resolve().parent.parent
 
 
+@pytest.fixture(autouse=True)
+def _no_dotenv(tmp_path: Path, monkeypatch) -> None:
+    """Run from an empty dir: instance_env reads ./.env, which must not leak in."""
+    monkeypatch.chdir(tmp_path)
+
+
 def _cfg(**extra) -> dict:
     data = {
         "version": 1,
@@ -129,6 +135,116 @@ def test_undefined_variable_is_an_error() -> None:
         multi.instance_env(cfg, cfg.instances[0], {})
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:5082/openapi.json",
+        "http://app.localhost/graphql",
+        "http://127.0.0.1:8080/graphql",
+        "http://10.1.2.3/graphql",
+        "http://192.168.1.20/graphql",
+        "http://[::1]:8080/graphql",
+        "http://[::ffff:10.0.0.1]/graphql",
+        "grpc://localhost:50051",
+    ],
+)
+def test_private_target_needs_opt_in(url: str) -> None:
+    data = _cfg()
+    data["instance"][0].update(url=url, type="grpc" if url.startswith("grpc") else "graphql")
+    cfg = parse_config(data)
+    with pytest.raises(ConfigError, match=r"private address.*API_AGENT_BLOCK_PRIVATE_IPS"):
+        multi.instance_env(cfg, cfg.instances[0], {})
+
+
+def test_private_base_url_needs_opt_in() -> None:
+    data = _cfg()
+    data["instance"][0].update(
+        type="rest", url="https://raw.example/spec.yaml", base_url="http://localhost:8000"
+    )
+    cfg = parse_config(data)
+    with pytest.raises(ConfigError, match="'localhost' is a private address"):
+        multi.instance_env(cfg, cfg.instances[0], {})
+
+
+def test_private_host_from_variable_needs_opt_in() -> None:
+    data = _cfg()
+    data["instance"][0]["url"] = "${API_URL}"
+    cfg = parse_config(data)
+    with pytest.raises(ConfigError, match="private address"):
+        multi.instance_env(cfg, cfg.instances[0], {"API_URL": "http://127.0.0.1/graphql"})
+
+
+@pytest.mark.parametrize(
+    ("defaults_env", "instance_env", "environ"),
+    [
+        ({}, {"API_AGENT_BLOCK_PRIVATE_IPS": "false"}, {}),
+        ({"API_AGENT_BLOCK_PRIVATE_IPS": "0"}, {}, {}),
+        ({}, {"API_AGENT_PROFILE": "local"}, {}),
+        ({"API_AGENT_PROFILE": " Local "}, {}, {}),
+        ({}, {}, {"API_AGENT_BLOCK_PRIVATE_IPS": "false"}),
+        ({}, {}, {"API_AGENT_PROFILE": "local"}),
+    ],
+)
+def test_private_target_allowed_with_opt_in(
+    defaults_env: dict, instance_env: dict, environ: dict
+) -> None:
+    data = _cfg(defaults={"env": defaults_env})
+    data["instance"][0].update(url="http://localhost:5082/graphql", env=instance_env)
+    cfg = parse_config(data)
+    env = multi.instance_env(cfg, cfg.instances[0], environ)
+    assert env["API_AGENT_ALLOWED_TARGET_HOSTS"] == "localhost"
+
+
+def test_private_target_allowed_by_dotenv(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("API_AGENT_BLOCK_PRIVATE_IPS=false\n")
+    data = _cfg()
+    data["instance"][0]["url"] = "http://localhost/graphql"
+    cfg = parse_config(data)
+    multi.instance_env(cfg, cfg.instances[0], {})
+    # a real env var still wins over .env
+    with pytest.raises(ConfigError, match="private address"):
+        multi.instance_env(cfg, cfg.instances[0], {"API_AGENT_BLOCK_PRIVATE_IPS": "true"})
+
+
+def test_explicit_block_beats_profile() -> None:
+    data = _cfg()
+    data["instance"][0].update(
+        url="http://localhost/graphql",
+        env={"API_AGENT_PROFILE": "local", "API_AGENT_BLOCK_PRIVATE_IPS": "true"},
+    )
+    cfg = parse_config(data)
+    with pytest.raises(ConfigError, match="private address"):
+        multi.instance_env(cfg, cfg.instances[0], {})
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://swapi.example/graphql",
+        "http://8.8.8.8/graphql",
+        "http://localhost.example.com/graphql",
+        "mcp://some-server",
+    ],
+)
+def test_public_and_non_network_targets_need_no_opt_in(url: str) -> None:
+    data = _cfg()
+    data["instance"][0].update(url=url, type="mcp" if url.startswith("mcp") else "graphql")
+    cfg = parse_config(data)
+    multi.instance_env(cfg, cfg.instances[0], {})
+
+
+def test_validate_command_reports_private_target(tmp_path: Path, capsys) -> None:
+    f = tmp_path / "instances.toml"
+    f.write_text(
+        'version = 1\n[[instance]]\nname = "supervisor"\ntype = "rest"\n'
+        'url = "http://localhost:5082/openapi.json"\n'
+    )
+    assert multi.main(["validate", str(f)]) == 2
+    err = capsys.readouterr().err
+    assert "instance 'supervisor'" in err
+    assert 'env = { "API_AGENT_BLOCK_PRIVATE_IPS" = "false" }' in err
+
+
 # --- client config --------------------------------------------------------------
 
 
@@ -164,6 +280,7 @@ def test_up_starts_and_stops_instances(tmp_path: Path) -> None:
 version = 1
 [defaults]
 state_dir = "{tmp_path / "state"}"
+env = {{ "API_AGENT_BLOCK_PRIVATE_IPS" = "false" }}
 [[instance]]
 name = "one"
 type = "graphql"
