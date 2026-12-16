@@ -9,6 +9,7 @@ client config.
     ratatoskr-multi up instances.toml            # fnox exec -- ratatoskr-multi up ...
     ratatoskr-multi mcp-config instances.toml [--format json|claude]
     ratatoskr-multi schema                       # JSON Schema for the file
+    ratatoskr-multi skill install [--dest DIR]   # agent skill -> ~/.agents/skills
 
 ``${VAR}`` in string values is filled from the launcher's own environment
 (operator-controlled) at ``up`` time; an undefined variable is an error. This is
@@ -35,6 +36,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+from . import skill
 
 FORMAT_VERSION = 1
 API_TYPES = ("graphql", "rest", "grpc", "mcp")
@@ -442,6 +445,22 @@ def up(cfg: Config, environ: dict[str, str], startup_timeout: float = 60.0) -> i
             signal.signal(s, handler)
 
 
+# --- skill -------------------------------------------------------------------
+
+
+def _skill_command(args: argparse.Namespace) -> int:
+    if args.skill_cmd == "path":
+        print(skill.skill_dir())
+        return 0
+    try:
+        target = skill.install(args.dest, force=args.force)
+    except (skill.SkillInstallError, OSError) as e:
+        print(f"ratatoskr-multi: {e}", file=sys.stderr)
+        return 2
+    print(f"installed {skill.NAME} {skill.package_version()} skill: {target}")
+    return 0
+
+
 # --- CLI ---------------------------------------------------------------------
 
 
@@ -460,11 +479,23 @@ def main(argv: list[str] | None = None) -> int:
         if name == "up":
             p.add_argument("--startup-timeout", type=float, default=60.0)
     sub.add_parser("schema", help="print the JSON Schema for the instances file")
+    sk = sub.add_parser("skill", help="the bundled agent skill for using ratatoskr")
+    sk_sub = sk.add_subparsers(dest="skill_cmd", required=True)
+    sk_sub.add_parser("path", help="print where the skill is in this package")
+    sk_inst = sk_sub.add_parser("install", help="copy the skill into an agent skills directory")
+    sk_inst.add_argument(
+        "--dest",
+        default=skill.DEFAULT_DEST,
+        help=f"skills directory (default {skill.DEFAULT_DEST}; Claude Code reads ~/.claude/skills)",
+    )
+    sk_inst.add_argument("--force", action="store_true", help="replace a copy you have edited")
     args = parser.parse_args(argv)
 
     if args.cmd == "schema":
         print(json.dumps(SCHEMA, indent=2))
         return 0
+    if args.cmd == "skill":
+        return _skill_command(args)
     try:
         cfg = load_config(args.file)
         if args.cmd == "validate":
