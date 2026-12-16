@@ -21,7 +21,7 @@ uv run api-agent --provider openai-compat --base-url http://localhost:11434/v1 -
 
 **Tests:**
 ```bash
-uv run pytest tests/ -v              # All tests (1590 passing)
+uv run pytest tests/ -v              # All tests (1606 passing)
 uv run pytest tests/test_foo.py -v   # Single test file
 uv run pytest tests/test_foo.py::test_bar -v  # Single test
 ```
@@ -41,6 +41,8 @@ uv run ratatoskr-multi up samples/demo-instances.toml         # 127.0.0.1, per-i
 uv run ratatoskr-multi mcp-config samples/demo-instances.toml --format claude
 ```
 Write the TOML directly (see README "Running multiple APIs"); `${VAR}` is filled from the launcher's env, never put secrets in the file. Code: `api_agent/multi.py`; `samples/ratatoskr-instances.schema.json` must match `multi.SCHEMA` (test enforces).
+
+**Agent skill (shipped in the wheel):** `api_agent/.agents/skills/ratatoskr/` (SKILL.md + references/). It is user-facing docs for agents: update it when CLI flags, settings, tool naming or error messages change. `tests/test_skill.py` checks that every `API_AGENT_*` setting and `ratatoskr-multi` subcommand it names exists and that its TOML example validates. Installer: `api_agent/skill.py`, exposed as `ratatoskr-multi skill path|install`.
 
 **Docker:**
 ```bash
@@ -178,7 +180,7 @@ Query → Agent executes → Extractor LLM → Recipe stored → MCP tool `r_{na
 
 ## Testing
 
-1590 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
+1606 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
 
 ### Test Patterns
 

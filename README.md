@@ -109,6 +109,18 @@ docker run -p 3000:3000 -e OPENAI_API_KEY=your_key ratatoskr
 
 That's it. Agent introspects schema, generates queries, runs SQL post-processing.
 
+## Agent skill
+
+The package includes an [Agent Skill](https://agentskills.io) that teaches coding agents (Claude Code, Codex, Cursor, ...) to use and set up ratatoskr: picking between `_query`, `_execute` and recipe tools, writing `instances.toml`, keeping secrets as `${VAR}`, and the error messages you are likely to see.
+
+```bash
+uvx --from api-agent-ratatoskr ratatoskr-multi skill install                         # ~/.agents/skills/ratatoskr
+uvx --from api-agent-ratatoskr ratatoskr-multi skill install --dest ~/.claude/skills # Claude Code
+ratatoskr-multi skill path                                                            # where it is in the package
+```
+
+`install` copies the skill and records what it wrote. Running it again after an upgrade updates an untouched copy, but it never overwrites a directory it did not create, or one you have edited (unless `--force`). In a project that depends on ratatoskr, [`library-skills`](https://library-skills.io) also finds it at `api_agent/.agents/skills/ratatoskr`.
+
 ## Try the Demos
 
 Three public APIs included — just bring an LLM key:
