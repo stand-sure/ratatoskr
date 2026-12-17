@@ -76,8 +76,10 @@ def _add_request_id(logger: Any, method_name: str, event_dict: dict[str, Any]) -
     return event_dict
 
 
-_URL_USERINFO_RE = re.compile(r"(://)[^/\s'\"@]+@")
-_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)([^\s'\"]+)")
+_URL_USERINFO_RE = re.compile(r"(://)[^/\s'\"?#]+@")
+# A quote ends the URL unless more query text follows it directly.
+_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)((?:[^\s'\"]|['\"]+(?=[\w%.~-][^\s'\"]*[&=]))+)")
+_ACCESS_QUERY_RE = re.compile(r"\?\S+( HTTP/)")
 _REDACTED_PAIR_RE = re.compile(r"([^=]*=)?\[REDACTED\]")
 
 
@@ -107,6 +109,8 @@ def _scrub_urls(
     """Drop URL credentials and query strings from all values: ours, libraries', tracebacks."""
     for key, value in event_dict.items():
         event_dict[key] = _scrub_value(value)
+    if event_dict.get("logger") == "uvicorn.access":  # a path, not a URL
+        event_dict["event"] = _ACCESS_QUERY_RE.sub(r"?[REDACTED]\1", str(event_dict["event"]))
     return event_dict
 
 
