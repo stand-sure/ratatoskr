@@ -323,3 +323,17 @@ async def test_old_api_ids_lose_their_credentials(tmp_path):
             "r2": build_api_id(SimpleNamespace(target_url=gql), "graphql"),
         }
     assert not any(b"REALKEY" in f.read_bytes() for f in tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_api_id_with_a_pipe_in_the_url_survives_reopening(tmp_path):
+    from types import SimpleNamespace
+
+    from api_agent.recipe.common import build_api_id
+    from api_agent.recipe.sqlite_backend import SQLiteBackend
+
+    path = str(tmp_path / "recipes.db")
+    ctx = SimpleNamespace(target_url="https://h/a|b/openapi.json?k=x|y")
+    api_id = build_api_id(ctx, "rest", "https://h/v|1")
+    await SQLiteBackend(path).save(api_id, "h", "r", {}, 1.0, 1.0)
+    assert [row[0] for row in await SQLiteBackend(path).load_all()] == [api_id]

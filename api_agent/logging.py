@@ -129,15 +129,15 @@ def configure_logging(log_format: str = "json", debug: bool = False) -> None:
         _redact_sensitive_data,
     ]
 
-    # ConsoleRenderer prints exc_info itself; JSONRenderer would emit a bare `true`.
-    if log_format == "console":
-        renderers: list[Any] = [structlog.dev.ConsoleRenderer()]
-    else:
-        renderers = [
-            structlog.processors.format_exc_info,
-            _scrub_exception_urls,
-            structlog.processors.JSONRenderer(),
-        ]
+    # Format tracebacks here, not in ConsoleRenderer: its default shows local variables,
+    # which hold request headers and full URLs.
+    renderers: list[Any] = [
+        structlog.processors.format_exc_info,
+        _scrub_exception_urls,
+        structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
+        if log_format == "console"
+        else structlog.processors.JSONRenderer(),
+    ]
 
     structlog.configure(
         processors=[

@@ -100,7 +100,7 @@ def _resolve_reduction_endpoint(settings: Settings, provider: str) -> tuple[str,
     if url:
         return key or own_key, url
     needs_url = provider == "openai-compat" and not own_url
-    if settings.BASE_URL and (settings.API_KEY or needs_url):
+    if settings.BASE_URL and (needs_url or (settings.API_KEY and not key)):
         return key or settings.API_KEY, settings.BASE_URL
     return key or own_key, own_url
 

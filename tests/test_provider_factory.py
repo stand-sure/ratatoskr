@@ -292,6 +292,16 @@ class TestKeyMatchesProvider:
         p = create_schema_reduction_provider(Settings())
         assert (_key(p), str(getattr(p, "client").base_url).rstrip("/")) == (key, url.rstrip("/"))
 
+    def test_reduction_key_not_sent_to_the_main_server(self, monkeypatch):
+        monkeypatch.setenv("API_AGENT_PROVIDER", "openai-compat")
+        monkeypatch.setenv("API_AGENT_API_KEY", "dummy")
+        monkeypatch.setenv("API_AGENT_BASE_URL", "http://gpu:8000/v1")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "anthropic")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_API_KEY", "sk-reduction")
+        p = create_schema_reduction_provider(Settings())
+        assert _key(p) == "sk-reduction"
+        assert "gpu" not in str(getattr(p, "client").base_url)
+
     def test_main_key_not_sent_to_another_providers_server(self, monkeypatch):
         monkeypatch.delenv("OPENAI_API_KEY")
         monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")

@@ -139,6 +139,20 @@ class TestConfigureLogging:
         assert parsed["api_key"] == "[REDACTED]"
         assert parsed["host"] == "example.com"
 
+    @pytest.mark.parametrize("log_format", ["console", "json"])
+    def test_traceback_hides_locals_and_url_credentials(self, capsys, recwarn, log_format):
+        configure_logging(log_format=log_format, debug=False)
+        headers = {"Authorization": "Bearer HDR" + "SECRET"}
+        url = "https://me:pw@h/x?api_key=REAL" + "KEY"
+        try:
+            raise RuntimeError(f"cannot reach {url}")
+        except RuntimeError:
+            structlog.get_logger(f"test.tb.{log_format}").exception("failed", n=len(headers))
+        err = capsys.readouterr().err
+        assert "RuntimeError" in err and "cannot reach" in err
+        assert not [s for s in ("HDRSECRET", "REALKEY", "pw@") if s in err]
+        assert not recwarn.list
+
     def test_console_format_does_not_crash(self, capsys):
         configure_logging(log_format="console", debug=False)
         test_logger = structlog.get_logger("test.console")
@@ -291,6 +305,7 @@ class TestUrlRedaction:
 
     def test_redacts_bare_token_and_fragment(self):
         assert _redact_url("https://h/x?REALTOKEN") == "https://h/x?[REDACTED]"
+        assert _redact_url("https://h/x?REALTOKEN==&a=1") == "https://h/x?[REDACTED]&a=[REDACTED]"
         assert _redact_url("https://h/x?a=1#SECRET") == "https://h/x?a=[REDACTED]"
 
     def test_strips_userinfo(self):
