@@ -22,6 +22,7 @@ from ..grpc.reflection import fetch_schema as fetch_grpc_schema
 from ..llm.toon_encoder import maybe_toon_encode_response
 from ..rest.client import execute_request
 from ..rest.schema_loader import fetch_schema_context
+from ..schema.load_error import schema_failure_message
 
 logger = structlog.get_logger(__name__)
 
@@ -215,7 +216,13 @@ async def _execute_rest(
     # Get base URL from header override or spec
     base_url = ctx.base_url
     if not base_url:
-        _, base_url, _ = await fetch_schema_context(ctx.target_url, ctx.target_headers)
+        _, base_url, raw_spec = await fetch_schema_context(ctx.target_url, ctx.target_headers)
+        if not raw_spec:
+            return {
+                "ok": False,
+                "error": "Could not determine base URL. "
+                + schema_failure_message("OpenAPI", ctx.target_url),
+            }
     if not base_url:
         return {"ok": False, "error": "Could not extract base URL from OpenAPI spec"}
 

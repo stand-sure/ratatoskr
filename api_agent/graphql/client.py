@@ -7,6 +7,7 @@ import httpx
 import structlog
 
 from ..pool import pool
+from ..schema.load_error import describe_fetch_error
 from ..utils.http import bounded_request
 
 logger = structlog.get_logger(__name__)
@@ -76,4 +77,4 @@ async def execute_query(
         return {"success": False, "error": f"HTTP {e.response.status_code}"}
     except Exception as e:
         logger.exception("graphql_error")
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "reason": describe_fetch_error(e)}

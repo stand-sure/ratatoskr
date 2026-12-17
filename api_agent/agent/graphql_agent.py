@@ -23,6 +23,7 @@ from ..recipe import (
     render_text_template,
 )
 from ..sanitize import sanitize_error, sanitize_schema_text
+from ..schema.load_error import describe_status, set_schema_load_error
 from ..schema.spec_cache import SCHEMA_STORE
 from ..tracing import trace_span
 from .contextvar_utils import safe_append_contextvar_list
@@ -327,8 +328,19 @@ async def _fetch_schema_context(
     )
 
 
+def _introspection_failure(result: dict[str, Any]) -> str:
+    """Reason introspection failed, without repeating text the target wrote."""
+    error = result.get("error")
+    if isinstance(error, list):
+        return "the server rejected introspection"
+    if isinstance(error, str) and error.startswith("HTTP ") and error[5:].isdigit():
+        return describe_status(int(error[5:]))
+    return str(result.get("reason") or "introspection request failed")
+
+
 async def fetch_graphql_schema_raw(endpoint: str, headers: dict[str, str] | None) -> str:
     """Fetch raw GraphQL schema JSON for matching and validation."""
+    set_schema_load_error("")
     result = await graphql_fetch(_INTROSPECTION_QUERY, None, endpoint, headers)
 
     if not result.get("success") and _is_depth_limit_error(result):
@@ -336,6 +348,7 @@ async def fetch_graphql_schema_raw(endpoint: str, headers: dict[str, str] | None
         result = await graphql_fetch(_INTROSPECTION_QUERY_SHALLOW, None, endpoint, headers)
 
     if not result.get("success") or not result.get("data"):
+        set_schema_load_error(_introspection_failure(result))
         return ""
 
     schema = result["data"]["__schema"]

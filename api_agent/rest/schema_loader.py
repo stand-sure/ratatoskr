@@ -10,6 +10,7 @@ import yaml
 
 from ..pool import pool
 from ..sanitize import sanitize_schema_text
+from ..schema.load_error import describe_fetch_error, set_schema_load_error
 from ..schema.spec_cache import SCHEMA_STORE
 from ..utils.http import bounded_request
 
@@ -27,8 +28,10 @@ async def load_openapi_spec(
         headers: Optional auth headers
 
     Returns:
-        Parsed OpenAPI spec dict, or empty dict on error.
+        Parsed OpenAPI spec dict, or empty dict on error (the reason is recorded
+        for ``schema_failure_message``).
     """
+    set_schema_load_error("")
     if not spec_url:
         return {}
 
@@ -54,18 +57,26 @@ async def load_openapi_spec(
 
         if not isinstance(spec, dict):
             logger.warning("openapi_spec_invalid_root")
+            set_schema_load_error("response is not a JSON or YAML object")
             return {}
 
         # Validate OpenAPI 3.x
         openapi_version = spec.get("openapi", "")
         if not isinstance(openapi_version, str) or not openapi_version.startswith("3."):
             logger.warning("openapi_unsupported_version", version=openapi_version)
+            set_schema_load_error(
+                "it is a Swagger 2.0 document; OpenAPI 3.x is required"
+                if str(spec.get("swagger", "")).startswith("2")
+                else "it is not an OpenAPI 3.x document"
+            )
             return {}
 
         return spec
 
-    except Exception:
-        logger.exception("openapi_spec_load_failed")
+    except Exception as e:
+        reason = describe_fetch_error(e)
+        set_schema_load_error(reason)
+        logger.exception("openapi_spec_load_failed", reason=reason)
         return {}
 
 

@@ -26,6 +26,7 @@ from ..recipe import (
 from ..rest.client import execute_request
 from ..rest.schema_loader import fetch_schema_context
 from ..sanitize import sanitize_error
+from ..schema.load_error import schema_failure_message
 from ..tracing import trace_span
 from .contextvar_utils import safe_append_contextvar_list
 from .model import provider
@@ -609,7 +610,10 @@ async def process_rest_query(question: str, ctx: RequestContext) -> dict[str, An
                 "ok": False,
                 "data": None,
                 "api_calls": [],
-                "error": "Could not determine base URL. Set X-Base-URL header or ensure spec has 'servers' field.",
+                "error": "Could not determine base URL. Set X-Base-URL header or ensure spec has 'servers' field."
+                if raw_spec_json
+                else "Could not determine base URL. "
+                + schema_failure_message("OpenAPI", ctx.target_url),
             }
 
         # Create protocol-specific tools

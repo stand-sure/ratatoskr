@@ -10,7 +10,8 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool as FastMCPTool
 from fastmcp.tools.base import ToolResult
 from mcp import types as mt
-from mcp.types import TextContent
+from mcp.shared.exceptions import MCPError
+from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, TextContent
 
 from .config import settings
 from .context import MissingHeaderError, extract_api_name, get_full_hostname, get_request_context
@@ -19,6 +20,7 @@ from .recipe.common import create_params_model
 from .recipe.naming import sanitize_tool_name
 from .recipe.runner import execute_recipe_tool, load_schema_and_base_url
 from .recipe.store import RECIPE_STORE, sha256_hex
+from .schema.load_error import schema_failure_message
 
 # Internal tool name suffix pattern
 INTERNAL_TOOL_PATTERN = re.compile(r"^_(.+)$")
@@ -145,13 +147,15 @@ class DynamicToolNamingMiddleware(Middleware):
         try:
             req_ctx = get_request_context()
         except MissingHeaderError as e:
-            raise RuntimeError(str(e)) from e
+            # MCPError: the SDK masks any other type as "Internal server error".
+            raise MCPError(code=INVALID_PARAMS, message=str(e)) from e
 
         raw_schema, base_url = await load_schema_and_base_url(req_ctx)
         if not raw_schema and req_ctx.api_type != "grpc":
             schema_type = "GraphQL" if req_ctx.api_type == "graphql" else "OpenAPI"
-            raise RuntimeError(
-                f"Failed to load {schema_type} schema. Check X-Target-URL and auth headers."
+            raise MCPError(
+                code=INTERNAL_ERROR,
+                message=schema_failure_message(schema_type, req_ctx.target_url),
             )
 
         target_url = req_ctx.target_url
