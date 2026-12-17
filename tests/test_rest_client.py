@@ -172,6 +172,26 @@ class TestBuildUrl:
             query = parse_qs(urlsplit(_build_url(path, base, params)).query)
             assert query == {"url": [f"{target}{upstream}"]}
 
+    def test_bracketed_params_with_different_keys_are_kept(self):
+        base = "https://h/v1?page[size]=100"
+        url = _build_url("/x?page[number]=2", base, query_params={"filter[a]": 1, "page": 9})
+        assert url == "https://h/v1/x?page[size]=100&page[number]=2&filter%5Ba%5D=1"
+
+    @pytest.mark.parametrize("query", ["path={path}", "path=", "path=api/v1{path}"])
+    def test_path_param_is_escaped_once(self, query):
+        """Only a URL the server will fetch needs its escapes protected."""
+        url = _build_url("/users/john%20doe", f"https://h/api.php?{query}")
+        assert url.endswith("/users/john%20doe")
+
+    def test_trailing_encoded_url_is_not_a_route(self):
+        base = "https://h/v1?redirect_uri=https%3A%2F%2Fapp"
+        assert _build_url("/x", base) == "https://h/v1/x?redirect_uri=https%3A%2F%2Fapp"
+
+    def test_quotes_in_path_are_encoded(self):
+        """A quote would end the URL for log scrubbing, exposing a key behind it."""
+        url = _build_url("/u/{n}", "https://h/?rest_route={path}&k=K", {"n": "O'B\"x"})
+        assert url == "https://h/?rest_route=/u/O%27B%22x&k=K"
+
     def test_invalid_base_url_error_hides_query(self):
         with pytest.raises(ValueError, match="no host") as e:
             _build_url("/x", "https://?api_key=REALKEY")

@@ -47,11 +47,25 @@ def _is_path_allowed(path: str, patterns: list[str]) -> bool:
     return False
 
 
-def _param_keys(name: str) -> set[str]:
-    """Names a server may read *name* as. PHP turns ``a.b``, ``a b`` and ``a[b`` into ``a_b``
-    and ``a[]`` into ``a``."""
+def _split_param(name: str) -> tuple[str, str]:
+    """(variable, "[subkey]") as PHP reads *name*: ``a.b``, ``a b`` and ``a[b`` are ``a_b``."""
     name = name.lstrip(" ").partition("\0")[0]
-    return {re.sub(r"[ .\[]", "_", name), re.sub(r"[ .]", "_", name.partition("[")[0])}
+    head, bracket, rest = name.partition("[")
+    if "]" not in rest:
+        head, bracket, rest = name.replace("[", "_"), "", ""
+    return re.sub(r"[ .]", "_", head), bracket + rest
+
+
+def _overrides(name: str, fixed: list[tuple[str, str]]) -> bool:
+    """Whether a server may take *name* for a parameter already in the base URL."""
+    head, sub = _split_param(name)
+    return any(head == h and (sub == s or not sub or not s) for h, s in fixed)
+
+
+# A URL or host, as the target of a ?url= proxy
+_FETCH_TARGET_RE = re.compile(
+    r".*://|(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:/|$)|[\w.-]+:\d+(?:/|$)", re.IGNORECASE
+)
 
 
 def _routes_by_query(base_query: str) -> bool:
@@ -61,16 +75,17 @@ def _routes_by_query(base_query: str) -> bool:
     bare token with one ``=`` of padding looks like an empty value; write it as ``%3D``.)
     """
     name, eq, value = base_query.rpartition("&")[2].partition("=")
-    return bool(eq) and (name == "rest_route" or value in ("", "/") or "://" in unquote(value))
+    is_url = "://" in (unquote(value) if name == "url" else value)
+    return bool(eq) and (name == "rest_route" or value in ("", "/") or is_url)
 
 
 def _route_in_query(base_query: str, path: str) -> str:
     """Put *path* at ``{path}`` as data: it can't start another parameter."""
     before, _, after = base_query.partition("{path}")
     value = path.lstrip("/")
-    if before.rpartition("&")[2].partition("=")[0] != "rest_route":
+    if _FETCH_TARGET_RE.match(unquote(before.rpartition("&")[2].partition("=")[2])):
         # A proxy decodes the value into a URL it requests: keep our escapes for that URL.
-        # (WordPress uses the decoded value itself.)
+        # (Others, like WordPress, use the decoded value itself.)
         value = value.replace("%", "%25")
     value = value.replace("&", "%26").replace("+", "%2B")
     slash = "" if unquote(before).endswith("/") else "/"
@@ -117,17 +132,16 @@ def _build_url(
         raise ValueError(f"Invalid base URL (no host): {safe_url(base_url)}")
 
     base, _, base_query = base_url.partition("#")[0].partition("?")
+    path = path.replace("'", "%27").replace('"', "%22")  # quotes end a URL in logs
     path, _, path_query = path.partition("#")[0].partition("?")
-    fixed = set[str]().union(*map(_param_keys, parse_qs(base_query, keep_blank_values=True)))
+    fixed = [_split_param(name) for name in parse_qs(base_query, keep_blank_values=True)]
     call_params = {
-        k: v
-        for k, v in (query_params or {}).items()
-        if v is not None and not _param_keys(k) & fixed
+        k: v for k, v in (query_params or {}).items() if v is not None and not _overrides(k, fixed)
     }
     path_query = "&".join(
         pair
         for pair in path_query.split("&")
-        if not _param_keys(unquote_plus(pair.partition("=")[0])) & fixed
+        if not _overrides(unquote_plus(pair.partition("=")[0]), fixed)
     )
     if "{path}" not in base_query and _routes_by_query(base_query):
         base_query += "{path}"

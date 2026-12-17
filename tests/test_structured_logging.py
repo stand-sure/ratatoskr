@@ -172,6 +172,31 @@ class TestConfigureLogging:
         assert err.count("://h/mcp?[REDACTED]") == 7 and "a=[REDACTED]" in err
         assert "REALKEY" not in err and "pw@" not in err
 
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("https://h/?r=/u/O'Brien&k=SECRET end", "https://h/?[REDACTED] end"),
+            ("https://h?user=me@x.io&k=SECRET", "https://h?[REDACTED]"),
+            ("https://u:p@ss@h/x", "https://h/x"),
+            ("f('https://h/?k=SECRET', n='a=1')", "f('https://h/?[REDACTED]', n='a=1')"),
+        ],
+    )
+    def test_scrub_value_edge_cases(self, text, expected):
+        from api_agent.logging import _scrub_value
+
+        assert _scrub_value(text) == expected
+
+    def test_access_log_hides_query(self, capsys):
+        import logging
+
+        configure_logging(log_format="json", debug=False)
+        access = logging.getLogger("uvicorn.access")
+        access.setLevel(logging.INFO)  # as uvicorn.run does
+        args = ("127.0.0.1:1", "POST", "/mcp?api_key=SECRET", "1.1", 200)
+        access.info('%s - "%s %s HTTP/%s" %d', *args)
+        err = capsys.readouterr().err
+        assert "POST /mcp?[REDACTED] HTTP/1.1" in err and "SECRET" not in err
+
     def test_console_format_does_not_crash(self, capsys):
         configure_logging(log_format="console", debug=False)
         test_logger = structlog.get_logger("test.console")
