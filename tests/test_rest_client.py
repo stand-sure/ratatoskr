@@ -81,6 +81,21 @@ class TestBuildUrl:
         with pytest.raises(ValueError, match="No base URL provided"):
             _build_url("/users", base_url="")
 
+    def test_base_url_query_goes_after_the_path(self):
+        base = "https://api.nasa.gov/planetary?api_key=K"
+        assert _build_url("/apod", base) == "https://api.nasa.gov/planetary/apod?api_key=K"
+        assert (
+            _build_url("/apod", base, query_params={"date": "2024-01-01"})
+            == "https://api.nasa.gov/planetary/apod?api_key=K&date=2024-01-01"
+        )
+
+    def test_base_url_query_wins_over_call_params(self):
+        """The base URL is the operator's; a guessed api_key must not replace theirs."""
+        url = _build_url(
+            "/apod", "https://api.example.com?api_key=K", query_params={"api_key": "guess", "n": 1}
+        )
+        assert url == "https://api.example.com/apod?api_key=K&n=1"
+
     # --- Bug fix regression tests ---
 
     def test_base_url_with_path_prefix_preserved(self):

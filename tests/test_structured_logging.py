@@ -288,3 +288,26 @@ class TestUrlRedaction:
         assert "test" not in redacted
         # All param values should be redacted
         assert redacted.count("[REDACTED]") == 3
+
+    def test_strips_userinfo(self):
+        assert _redact_url("https://me:pw@api.example.com/x") == "https://api.example.com/x"
+
+    @pytest.mark.asyncio
+    async def test_request_log_hides_base_url_credentials(self):
+        from unittest.mock import patch
+
+        from api_agent.rest import client
+
+        with (
+            patch.object(client, "logger") as log,
+            patch.object(client, "bounded_request", side_effect=RuntimeError("no network")),
+        ):
+            await client.execute_request(
+                "GET",
+                "/apod",
+                base_url="https://me:pw@api.example.com/planetary?api_key=REALKEY",
+                endpoint_allowlist=None,
+            )
+        logged = str(log.info.call_args)
+        assert "api.example.com/planetary" in logged
+        assert "REALKEY" not in logged and "pw" not in logged

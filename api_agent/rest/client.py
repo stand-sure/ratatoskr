@@ -18,12 +18,13 @@ _UNSAFE_METHODS = {"POST", "PUT", "DELETE", "PATCH"}
 
 
 def _redact_url(url: str) -> str:
-    """Strip query parameter values from URL for safe logging.
+    """Strip userinfo and query parameter values from URL for safe logging.
 
     Redact all query param values (not just sensitive ones) to avoid false
     negatives — any param could carry credentials or PII depending on the API.
     """
     parsed = urlparse(url)
+    parsed = parsed._replace(netloc=parsed.netloc.rpartition("@")[2])
     if parsed.query:
         redacted_query = "&".join(
             f"{k}=[REDACTED]" for k in parse_qs(parsed.query, keep_blank_values=True)
@@ -50,7 +51,8 @@ def _build_url(
 
     Args:
         path: API path (e.g., /users/{id})
-        base_url: Base URL for API
+        base_url: Base URL for API. Its own query string (e.g., ?api_key=...) is sent
+            with every call and wins over a query param of the same name.
         path_params: Values to substitute in path (e.g., {"id": "123"})
         query_params: Query string parameters (e.g., {"limit": 10})
 
@@ -74,14 +76,16 @@ def _build_url(
     if not parsed.netloc:
         raise ValueError(f"Invalid base URL (no host): {base_url}")
 
-    url = base_url.rstrip("/") + "/" + path.lstrip("/")
+    base, _, base_query = base_url.partition("?")
+    url = base.rstrip("/") + "/" + path.lstrip("/")
 
-    # Add query params
-    if query_params:
-        # Filter out None values
-        filtered = {k: v for k, v in query_params.items() if v is not None}
-        if filtered:
-            url = f"{url}?{urlencode(filtered, doseq=True)}"
+    fixed = parse_qs(base_query, keep_blank_values=True)
+    call_params = {
+        k: v for k, v in (query_params or {}).items() if v is not None and k not in fixed
+    }
+    for query in (base_query, urlencode(call_params, doseq=True)):
+        if query:
+            url += ("&" if "?" in url else "?") + query
 
     return url
 
@@ -147,7 +151,7 @@ async def execute_request(
     logger.info(
         "rest_request",
         method=method,
-        base_url=base_url,
+        base_url=_redact_url(base_url),
         path=path,
         url=_redact_url(url),
         header_keys=sorted(request_headers.keys()),

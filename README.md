@@ -78,7 +78,7 @@ Save this as `instances.toml`:
 version = 1
 
 [defaults]
-provider = "anthropic"   # or "openai", "openai-compat"
+provider = "anthropic"   # or "openai"
 base_port = 3941
 
 [[instance]]
@@ -87,7 +87,7 @@ type = "graphql"         # graphql | rest | grpc | mcp
 url = "https://rickandmortyapi.com/graphql"
 ```
 
-Add an `[[instance]]` for each API. For a REST API, `url` is its OpenAPI 3.x spec. The [setup page](https://www.stand--sure.com/ratatoskr.html) can write this file for you; [Running multiple APIs](#running-multiple-apis) covers credentials and the other options.
+Add an `[[instance]]` for each API. For a REST API, `url` is its OpenAPI 3.x spec. The [setup page](https://www.stand--sure.com/ratatoskr.html) can write this file for you. For a local model, see [Local models](#local-models-ollama-lm-studio-vllm); [Running multiple APIs](#running-multiple-apis) covers credentials and the other options.
 
 ### 3. Start it
 
@@ -113,17 +113,17 @@ The agent introspects the schema, generates the queries and runs SQL post-proces
 
 ### Single server or Docker
 
-`api-agent` runs one server on port 3000, and each MCP client says which API it wants in its headers:
+`api-agent` runs one server on port 3000, and each MCP client says which API it wants in its headers. It has no login and listens on every network interface by default, so these commands keep it on this machine:
 
 ```bash
 # OpenAI (default)
-OPENAI_API_KEY=your_key api-agent
+OPENAI_API_KEY=your_key api-agent --host 127.0.0.1
 
 # Anthropic (Claude)
-ANTHROPIC_API_KEY=your_key api-agent --provider anthropic
+ANTHROPIC_API_KEY=your_key api-agent --host 127.0.0.1 --provider anthropic
 
 # Local model (Ollama, LM Studio, vLLM)
-api-agent --provider openai-compat --base-url http://localhost:11434/v1 --model llama3
+api-agent --host 127.0.0.1 --provider openai-compat --base-url http://localhost:11434/v1 --model llama3
 
 # Docker (TOON included)
 docker run -p 127.0.0.1:3000:3000 -e OPENAI_API_KEY=your_key ghcr.io/stand-sure/ratatoskr:latest
@@ -429,6 +429,15 @@ uv run api-agent --provider openai-compat \
 uv run api-agent --provider openai-compat \
   --base-url http://gpu-server:8000/v1 \
   --model mistral-7b
+```
+
+With `ratatoskr-multi`, put the same settings in the instances file:
+
+```toml
+[defaults]
+provider = "openai-compat"
+model = "llama3"
+env = { API_AGENT_BASE_URL = "http://localhost:11434/v1" }
 ```
 
 > **Note:** Local models must support tool/function calling for full functionality.

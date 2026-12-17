@@ -71,6 +71,20 @@ def create_provider(
         )
 
 
+def resolve_api_key(settings: Settings, provider: str) -> str:
+    """The LLM key for *provider*: an explicit API_AGENT_API_KEY, else that provider's own.
+
+    ``settings.API_KEY`` alone prefers OPENAI_API_KEY, so with both keys exported it
+    would send the OpenAI key to Anthropic.
+    """
+    explicit_key = os.environ.get("API_AGENT_API_KEY", "")
+    if explicit_key:
+        return explicit_key
+    if provider == "anthropic":
+        return os.environ.get("ANTHROPIC_API_KEY", "") or settings.API_KEY
+    return settings.API_KEY or settings.OPENAI_API_KEY
+
+
 def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
     """Build an LLMProvider for schema reduction, or None to skip AI layer.
 
@@ -78,7 +92,7 @@ def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
     Timeout is baked into the HTTP client at construction time (S-1).
     """
     provider_type = (settings.SCHEMA_REDUCTION_PROVIDER or settings.PROVIDER).lower()
-    api_key = settings.SCHEMA_REDUCTION_API_KEY or settings.API_KEY
+    api_key = settings.SCHEMA_REDUCTION_API_KEY or resolve_api_key(settings, provider_type)
     model = settings.SCHEMA_REDUCTION_MODEL  # "" = provider default
     base_url = settings.SCHEMA_REDUCTION_BASE_URL or settings.BASE_URL
     timeout_s = settings.SCHEMA_REDUCTION_TIMEOUT_MS / 1000

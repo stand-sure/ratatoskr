@@ -183,3 +183,41 @@ class TestFactoryUnknownProvider:
         s = Settings()
         p = create_schema_reduction_provider(s)
         assert p is None
+
+
+def _key(provider: object) -> str:
+    return getattr(provider, "client").api_key
+
+
+class TestKeyMatchesProvider:
+    """With several LLM keys exported, each provider must get its own."""
+
+    @pytest.fixture(autouse=True)
+    def _both_keys(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)  # no stray .env
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-openai")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant")
+
+    @pytest.mark.parametrize(
+        ("provider", "expected"), [("anthropic", "sk-ant"), ("openai", "sk-openai")]
+    )
+    def test_reduction_and_main_use_the_providers_own_key(self, monkeypatch, provider, expected):
+        import api_agent.agent.model as model
+
+        monkeypatch.setenv("API_AGENT_PROVIDER", provider)
+        monkeypatch.setattr(model, "_provider", None)
+        reduction = create_schema_reduction_provider(Settings())
+        assert _key(reduction) == expected
+        assert _key(model.get_provider()) == expected
+
+    def test_reduction_provider_may_differ_from_main(self, monkeypatch):
+        monkeypatch.setenv("API_AGENT_PROVIDER", "openai")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "anthropic")
+        p = create_schema_reduction_provider(Settings())
+        assert _key(p) == "sk-ant"
+
+    def test_explicit_key_still_wins(self, monkeypatch):
+        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
+        monkeypatch.setenv("API_AGENT_API_KEY", "sk-explicit")
+        p = create_schema_reduction_provider(Settings())
+        assert _key(p) == "sk-explicit"
