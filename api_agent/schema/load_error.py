@@ -8,7 +8,9 @@ may hold credentials an operator filled in from ``${VAR}``.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import socket
 import ssl
 from collections.abc import Iterator
@@ -34,8 +36,26 @@ def schema_load_error() -> str:
 
 def safe_url(url: str) -> str:
     """*url* without userinfo, query or fragment, any of which may hold secrets."""
-    parts = urlsplit(url)
-    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
+    has_scheme = "://" in url
+    parts = urlsplit(url if has_scheme else f"//{url}")  # else "user:pw@host" is a path
+    safe = urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
+    return safe if has_scheme else safe.removeprefix("//")
+
+
+_DIGEST = re.compile(r"#sha256-[0-9a-f]{12}$")
+
+
+def text_digest(text: str) -> str:
+    return f"sha256-{hashlib.sha256(text.encode()).hexdigest()[:12]}"
+
+
+def url_id(url: str) -> str:
+    """*url* as a stable identifier: whatever ``safe_url`` drops becomes a digest."""
+    if not any(c in url for c in "?#@") or (safe := safe_url(url)) == url:
+        return url
+    if _DIGEST.sub("", url) == safe:  # already an identifier
+        return url
+    return f"{safe}#{text_digest(url)}"
 
 
 def describe_status(code: int) -> str:

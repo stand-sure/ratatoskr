@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/ratatoskr-logo.png" alt="Ratatoskr" width="300">
+  <img src="https://raw.githubusercontent.com/stand-sure/ratatoskr/main/docs/ratatoskr-logo.png" alt="Ratatoskr" width="300">
 </p>
 
 <h1 align="center">Ratatoskr</h1>
@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://pypi.org/project/api-agent-ratatoskr/"><img src="https://img.shields.io/pypi/v/api-agent-ratatoskr?color=blue" alt="PyPI"></a>
   <a href="https://pypi.org/project/api-agent-ratatoskr/"><img src="https://img.shields.io/pypi/pyversions/api-agent-ratatoskr" alt="Python"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
+  <a href="https://github.com/stand-sure/ratatoskr/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/stand-sure/ratatoskr"><img src="https://api.scorecard.dev/projects/github.com/stand-sure/ratatoskr/badge" alt="OpenSSF Scorecard"></a>
 </p>
 
@@ -60,34 +60,75 @@ Point at any GraphQL or REST API. Ask questions in natural language. The agent f
 
 ## Quick Start
 
-### Install
+### 1. Install
 
 ```bash
-# From PyPI
-pip install api-agent-ratatoskr
-
-# Or with uv (recommended)
-uv add api-agent-ratatoskr
+uv tool install api-agent-ratatoskr --with toon_format
 ```
 
-### Run
+This puts two commands on your PATH: `ratatoskr-multi` (one server per API, from a file) and `api-agent` (a single server). `toon_format` turns on [TOON compression](#token-optimized-output-toon); without it, results are sent as plain JSON.
+
+Other ways: `pipx install api-agent-ratatoskr && pipx inject api-agent-ratatoskr toon_format`, or run it once without installing: `uvx --from api-agent-ratatoskr ratatoskr-multi --help`. There is also a [Docker image](#single-server-or-docker).
+
+### 2. Describe your API
+
+Save this as `instances.toml`:
+
+```toml
+version = 1
+
+[defaults]
+provider = "anthropic"   # or "openai"
+base_port = 3941
+
+[[instance]]
+name = "rickandmorty"
+type = "graphql"         # graphql | rest | grpc | mcp
+url = "https://rickandmortyapi.com/graphql"
+```
+
+Add an `[[instance]]` for each API. For a REST API, `url` is its OpenAPI 3.x spec. The [setup page](https://www.stand--sure.com/ratatoskr.html) can write this file for you. For a local model, see [Local models](#local-models-ollama-lm-studio-vllm); [Running multiple APIs](#running-multiple-apis) covers credentials and the other options.
+
+### 3. Start it
+
+```bash
+export ANTHROPIC_API_KEY=your_key     # or OPENAI_API_KEY
+ratatoskr-multi up instances.toml     # http://127.0.0.1:3941/mcp
+```
+
+### 4. Connect your MCP client
+
+```bash
+ratatoskr-multi mcp-config instances.toml --format claude   # prints the `claude mcp add` command
+ratatoskr-multi mcp-config instances.toml                   # JSON for other clients
+```
+
+### 5. Ask questions
+
+- *"Show characters from Earth, only alive ones, group by species"*
+- *"Top 10 characters by episode count"*
+- *"Compare alive vs dead by species, only species with 10+ characters"*
+
+The agent introspects the schema, generates the queries and runs SQL post-processing.
+
+### Single server or Docker
+
+`api-agent` runs one server on port 3000, and each MCP client says which API it wants in its headers. It has no login and listens on every network interface by default, so these commands keep it on this machine:
 
 ```bash
 # OpenAI (default)
-OPENAI_API_KEY=your_key uv run api-agent
+OPENAI_API_KEY=your_key api-agent --host 127.0.0.1
 
 # Anthropic (Claude)
-uv run api-agent --provider anthropic --api-key your_key
+ANTHROPIC_API_KEY=your_key api-agent --host 127.0.0.1 --provider anthropic
 
 # Local model (Ollama, LM Studio, vLLM)
-uv run api-agent --provider openai-compat --base-url http://localhost:11434/v1 --model llama3
+api-agent --host 127.0.0.1 --provider openai-compat --base-url http://localhost:11434/v1 --model llama3
 
-# Or Docker
-docker build -t ratatoskr .
-docker run -p 3000:3000 -e OPENAI_API_KEY=your_key ratatoskr
+# Docker (TOON included)
+docker run -p 127.0.0.1:3000:3000 -e OPENAI_API_KEY=your_key ghcr.io/stand-sure/ratatoskr:latest
 ```
 
-**2. Add to any MCP client:**
 ```json
 {
   "mcpServers": {
@@ -101,13 +142,6 @@ docker run -p 3000:3000 -e OPENAI_API_KEY=your_key ratatoskr
   }
 }
 ```
-
-**3. Ask questions:**
-- *"Show characters from Earth, only alive ones, group by species"*
-- *"Top 10 characters by episode count"*
-- *"Compare alive vs dead by species, only species with 10+ characters"*
-
-That's it. Agent introspects schema, generates queries, runs SQL post-processing.
 
 ## Agent skill
 
@@ -129,9 +163,14 @@ Three public APIs included — just bring an LLM key:
 # Set your LLM key (Anthropic by default, or override with API_AGENT_PROVIDER=openai)
 export ANTHROPIC_API_KEY="your_key"
 
-# Launch all three demo instances (ratatoskr-multi, see "Running multiple APIs")
-./samples/run-demos.sh
+export NASA_API_KEY=DEMO_KEY   # rate-limited; free keys at api.nasa.gov
+
+# Get the demo file and launch all three instances
+curl -O https://raw.githubusercontent.com/stand-sure/ratatoskr/main/samples/demo-instances.toml
+ratatoskr-multi up demo-instances.toml
 ```
+
+From a checkout of this repo, `./samples/run-demos.sh` does the same.
 
 Then connect [MCP Inspector](https://github.com/modelcontextprotocol/inspector) to any instance:
 
@@ -167,7 +206,7 @@ Two ways to serve several APIs:
 
 ### `ratatoskr-multi` (no Docker)
 
-Describe the instances in a TOML file ([`samples/demo-instances.toml`](samples/demo-instances.toml); JSON Schema: `ratatoskr-multi schema` or [`samples/ratatoskr-instances.schema.json`](samples/ratatoskr-instances.schema.json)). To fill in a form instead, use the [setup page](https://www.stand--sure.com/ratatoskr.html). It builds this file and the `claude mcp add` lines in your browser, sends nothing anywhere, and writes secrets only as `${VAR}` references.
+Describe the instances in a TOML file ([`samples/demo-instances.toml`](https://github.com/stand-sure/ratatoskr/blob/main/samples/demo-instances.toml); JSON Schema: `ratatoskr-multi schema` or [`samples/ratatoskr-instances.schema.json`](https://github.com/stand-sure/ratatoskr/blob/main/samples/ratatoskr-instances.schema.json)). To fill in a form instead, use the [setup page](https://www.stand--sure.com/ratatoskr.html). It builds this file and the `claude mcp add` lines in your browser, sends nothing anywhere, and writes secrets only as `${VAR}` references.
 
 ```toml
 version = 1
@@ -202,11 +241,11 @@ What it does for each instance:
 
 ### Docker Compose
 
-[`docker-compose.yml`](docker-compose.yml) is a template with one service per API (loopback-only ports, read-only root filesystem, the image's own health check). Copy a service block per API.
+[`docker-compose.yml`](https://github.com/stand-sure/ratatoskr/blob/main/docker-compose.yml) is a template with one service per API (loopback-only ports, read-only root filesystem, the image's own health check). Copy a service block per API.
 
 ### Kubernetes
 
-Deploy one Deployment/Service per API from [`deploy/`](deploy/), each with its own `API_AGENT_DEFAULT_*`, `API_AGENT_ALLOWED_TARGET_HOSTS` and secret.
+Deploy one Deployment/Service per API from [`deploy/`](https://github.com/stand-sure/ratatoskr/tree/main/deploy/), each with its own `API_AGENT_DEFAULT_*`, `API_AGENT_ALLOWED_TARGET_HOSTS` and secret.
 
 ## More Examples
 
@@ -309,7 +348,8 @@ flowchart TB
 API responses are automatically compressed using [TOON format](https://toonformat.dev/) before being sent to the LLM. TOON strips JSON's structural punctuation (braces, quotes, colons) that creates noise tokens diluting LLM attention, concentrating the model's focus on actual field names and values. Typical reduction: 30-60% fewer tokens with improved reasoning quality.
 
 - **Default-on** for tool results and SQL query output
-- Graceful JSON fallback if TOON produces larger output
+- Needs the `toon_format` package: included in the Docker image; with a PyPI install, add it (`--with toon_format`)
+- Graceful JSON fallback if TOON produces larger output or `toon_format` isn't installed
 - Disable globally: `API_AGENT_TOON_TOOL_RESULTS_ENABLED=false`
 
 ---
@@ -356,39 +396,48 @@ Ratatoskr supports multiple LLM providers through a thin abstraction layer.
 ### OpenAI (default)
 
 ```bash
-OPENAI_API_KEY=sk-... uv run api-agent
+OPENAI_API_KEY=sk-... uv run api-agent --host 127.0.0.1
 ```
 
 ### Anthropic (Claude)
 
 ```bash
 # Via CLI
-uv run api-agent --provider anthropic --api-key sk-ant-...
+uv run api-agent --host 127.0.0.1 --provider anthropic --api-key sk-ant-...
 
 # Via env vars
-API_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... uv run api-agent
+API_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... uv run api-agent --host 127.0.0.1
 
 # Custom model
-uv run api-agent --provider anthropic --model claude-opus-4-20250514
+uv run api-agent --host 127.0.0.1 --provider anthropic --model claude-opus-4-20250514
 ```
 
 ### Local Models (Ollama, LM Studio, vLLM)
 
 ```bash
 # Ollama
-uv run api-agent --provider openai-compat \
+uv run api-agent --host 127.0.0.1 --provider openai-compat \
   --base-url http://localhost:11434/v1 \
   --model llama3
 
 # LM Studio
-uv run api-agent --provider openai-compat \
+uv run api-agent --host 127.0.0.1 --provider openai-compat \
   --base-url http://localhost:1234/v1 \
   --model local-model
 
 # vLLM
-uv run api-agent --provider openai-compat \
+uv run api-agent --host 127.0.0.1 --provider openai-compat \
   --base-url http://gpu-server:8000/v1 \
   --model mistral-7b
+```
+
+With `ratatoskr-multi`, put the same settings in the instances file:
+
+```toml
+[defaults]
+provider = "openai-compat"
+model = "llama3"
+env = { API_AGENT_BASE_URL = "http://localhost:11434/v1" }
 ```
 
 > **Note:** Local models must support tool/function calling for full functionality.
@@ -509,7 +558,7 @@ CLI arguments override environment variables.
 | Variable                       | Required | Default                   | Description                        |
 | ------------------------------ | -------- | ------------------------- | ---------------------------------- |
 | `API_AGENT_PROVIDER`           | No       | `openai`                  | LLM provider (`openai`, `anthropic`, `openai-compat`) |
-| `API_AGENT_API_KEY`            | **Yes**  | -                         | API key (also accepts `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) |
+| `API_AGENT_API_KEY`            | **Yes**  | -                         | API key for `PROVIDER`. If unset, the provider's own variable is used: `ANTHROPIC_API_KEY` for `anthropic`, `OPENAI_API_KEY` otherwise |
 | `API_AGENT_BASE_URL`           | No*      | -                         | Custom LLM endpoint (*required for `openai-compat`) |
 | `API_AGENT_MODEL_NAME`         | No       | (provider default)        | Model name                         |
 | `API_AGENT_PORT`               | No       | 3000                      | Server port                        |
@@ -522,8 +571,8 @@ CLI arguments override environment variables.
 | `API_AGENT_HEADER_ENV_INTERPOLATION` | No | false                    | Fill `${NAME}` in target URL/headers from `API_AGENT_HDR_<NAME>` ([details](#environment-placeholders-name)) |
 | `API_AGENT_SCHEMA_REDUCTION_PROVIDER` | No | (inherits `PROVIDER`)    | LLM provider for schema reduction  |
 | `API_AGENT_SCHEMA_REDUCTION_MODEL` | No    | (provider default)        | Model for schema reduction         |
-| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM   |
-| `API_AGENT_SCHEMA_REDUCTION_BASE_URL` | No | (inherits `BASE_URL`)    | Endpoint for schema reduction LLM  |
+| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM. If `SCHEMA_REDUCTION_PROVIDER` differs from `PROVIDER`, `API_KEY` is inherited only together with `BASE_URL` (a gateway); otherwise that provider's own variable is used |
+| `API_AGENT_SCHEMA_REDUCTION_BASE_URL` | No | (inherits `BASE_URL`)    | Endpoint for schema reduction LLM (same rule) |
 | `API_AGENT_CORS_ALLOWED_ORIGINS` | No     | (empty)                   | Comma-separated browser origins allowed to call the server; requests from any other `Origin` get 403. Empty refuses all browsers, `*` allows any. Non-browser MCP clients are unaffected. |
 | `API_AGENT_HTTP_MAX_RESPONSE_BYTES` | No  | 10000000                  | Max size of any outbound response (spec, API call) |
 | `API_AGENT_HTTP_TOTAL_TIMEOUT` | No       | 60                        | Max wall-clock seconds per outbound request |
@@ -535,7 +584,7 @@ CLI arguments override environment variables.
 | --------------- | --------------------------- | ------------------- |
 | `openai`        | `gpt-4o`                    | `OPENAI_API_KEY`    |
 | `anthropic`     | `claude-sonnet-4-20250514`  | `ANTHROPIC_API_KEY` |
-| `openai-compat` | `gpt-4o`                    | (optional)          |
+| `openai-compat` | `gpt-4o`                    | `OPENAI_API_KEY` (optional; sent to your endpoint if set) |
 
 ### Local development
 
@@ -547,7 +596,7 @@ Use `PROFILE=local` (or `--profile local`) to set sensible defaults for local de
 #   LOG_FORMAT=console         (human-readable logs)
 #   SCHEMA_REDUCTION_ENABLED=false  (no cloud key needed)
 
-uv run api-agent --profile local \
+uv run api-agent --host 127.0.0.1 --profile local \
   --provider openai-compat \
   --base-url http://localhost:11434/v1 \
   --model llama3
@@ -652,7 +701,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to enable OpenTelemetry tracing. Works with Ja
 
 ## Origin & Attribution
 
-Ratatoskr is a fork of **[api-agent](https://github.com/agoda-com/api-agent)** by [Agoda](https://github.com/agoda-com), licensed under the [MIT License](LICENSE).
+Ratatoskr is a fork of **[api-agent](https://github.com/agoda-com/api-agent)** by [Agoda](https://github.com/agoda-com), licensed under the [MIT License](https://github.com/stand-sure/ratatoskr/blob/main/LICENSE).
 
 The core architecture — FastMCP server, dynamic tool naming, agent orchestration, DuckDB post-processing, and recipe learning — is entirely Agoda's work. Ratatoskr extends it with:
 

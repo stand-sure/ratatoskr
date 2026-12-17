@@ -90,7 +90,7 @@ instance; each instance reads `.env` from the current directory.
 `ratatoskr-multi` unless the user needs this.
 
 ```bash
-uvx --from api-agent-ratatoskr api-agent --provider anthropic --port 3000   # http://localhost:3000/mcp
+uvx --from api-agent-ratatoskr api-agent --host 127.0.0.1 --provider anthropic --port 3000   # http://localhost:3000/mcp
 ```
 
 ## Settings worth knowing

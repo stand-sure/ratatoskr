@@ -127,7 +127,7 @@ class TestMcpSlug:
 
 
 class TestApiKeyAliases:
-    """API_KEY supports AliasChoices: API_AGENT_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY."""
+    """API_KEY is only API_AGENT_API_KEY; each vendor variable has its own field."""
 
     def test_api_agent_api_key(self, monkeypatch):
         monkeypatch.setenv("API_AGENT_API_KEY", "agent-key-123")
@@ -135,14 +135,13 @@ class TestApiKeyAliases:
 
     def test_openai_api_key_alias(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "openai-key-456")
-        assert Settings().API_KEY == "openai-key-456"
+        assert (Settings().OPENAI_API_KEY, Settings().API_KEY) == ("openai-key-456", "")
 
     def test_anthropic_api_key_alias(self, monkeypatch):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
-        assert Settings().API_KEY == "test"
+        assert (Settings().ANTHROPIC_API_KEY, Settings().API_KEY) == ("test", "")
 
     def test_api_agent_api_key_wins_over_openai(self, monkeypatch):
-        """First alias in AliasChoices takes priority."""
         monkeypatch.setenv("API_AGENT_API_KEY", "agent-wins")
         monkeypatch.setenv("OPENAI_API_KEY", "openai-loses")
         assert Settings().API_KEY == "agent-wins"
@@ -152,11 +151,11 @@ class TestApiKeyAliases:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-loses")
         assert Settings().API_KEY == "agent-wins"
 
-    def test_openai_key_wins_over_anthropic(self, monkeypatch):
-        """Second alias beats third alias."""
-        monkeypatch.setenv("OPENAI_API_KEY", "openai-wins")
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-loses")
-        assert Settings().API_KEY == "openai-wins"
+    def test_vendor_keys_stay_apart(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "openai")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic")
+        s = Settings()
+        assert (s.OPENAI_API_KEY, s.ANTHROPIC_API_KEY, s.API_KEY) == ("openai", "anthropic", "")
 
 
 # ---------------------------------------------------------------------------
@@ -165,7 +164,7 @@ class TestApiKeyAliases:
 
 
 class TestBaseUrlAliases:
-    """BASE_URL supports AliasChoices: API_AGENT_BASE_URL, OPENAI_BASE_URL."""
+    """BASE_URL is only API_AGENT_BASE_URL; OPENAI_BASE_URL has its own field."""
 
     def test_api_agent_base_url(self, monkeypatch):
         monkeypatch.setenv("API_AGENT_BASE_URL", "https://custom.api/v1")
@@ -173,7 +172,8 @@ class TestBaseUrlAliases:
 
     def test_openai_base_url_alias(self, monkeypatch):
         monkeypatch.setenv("OPENAI_BASE_URL", "https://openai.proxy/v1")
-        assert Settings().BASE_URL == "https://openai.proxy/v1"
+        s = Settings()
+        assert (s.OPENAI_BASE_URL, s.BASE_URL) == ("https://openai.proxy/v1", "")
 
     def test_api_agent_base_url_wins_over_openai(self, monkeypatch):
         monkeypatch.setenv("API_AGENT_BASE_URL", "https://agent-wins")

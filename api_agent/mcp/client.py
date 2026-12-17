@@ -11,6 +11,8 @@ from mcp.client.sse import sse_client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
+from ..schema.load_error import safe_url
+
 logger = structlog.get_logger(__name__)
 
 
@@ -55,7 +57,7 @@ async def mcp_http_session(url: str) -> AsyncGenerator[ClientSession, None]:
     except (OSError, ConnectionError) as exc:
         logger.info(
             "streamablehttp_fallback_to_sse",
-            url=url,
+            url=safe_url(url),
             error=str(exc),
         )
         use_sse = True

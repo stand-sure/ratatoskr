@@ -22,35 +22,22 @@ def get_provider() -> LLMProvider:
     """
     global _provider
     if _provider is None:
-        import os
-
         from ..config import Settings
         from ..llm import create_provider
+        from ..llm.factory import resolve_llm_endpoint
         from ..tracing import init_tracing
 
         # Reload settings to pick up any env var overrides from CLI
         s = Settings()
         init_tracing()
 
-        # Resolve API key with provider awareness:
-        # 1. Explicit API_AGENT_API_KEY (highest precedence, set by --api-key flag)
-        # 2. Provider-specific key (ANTHROPIC_API_KEY or OPENAI_API_KEY)
-        # 3. Generic fallback
-        explicit_key = os.environ.get("API_AGENT_API_KEY", "")
-        if explicit_key:
-            api_key = explicit_key
-        elif s.PROVIDER == "anthropic":
-            api_key = os.environ.get("ANTHROPIC_API_KEY", "") or s.API_KEY
-        else:
-            api_key = s.API_KEY or s.OPENAI_API_KEY
-
-        base_url = s.BASE_URL or s.OPENAI_BASE_URL or None
+        api_key, base_url = resolve_llm_endpoint(s)
 
         _provider = create_provider(
             provider=s.PROVIDER,
             model=s.MODEL_NAME or None,
             api_key=api_key,
-            base_url=base_url,
+            base_url=base_url or None,
         )
     return _provider
 

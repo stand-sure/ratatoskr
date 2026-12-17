@@ -23,7 +23,7 @@ from ..recipe import (
     render_text_template,
 )
 from ..sanitize import sanitize_error, sanitize_schema_text
-from ..schema.load_error import describe_status, set_schema_load_error
+from ..schema.load_error import describe_status, safe_url, set_schema_load_error
 from ..schema.spec_cache import SCHEMA_STORE
 from ..tracing import trace_span
 from .contextvar_utils import safe_append_contextvar_list
@@ -285,7 +285,7 @@ async def _fetch_schema_context(
     # Check pre-loaded schema store first (startup-time load, no introspection)
     preloaded = SCHEMA_STORE.get(endpoint)
     if preloaded is not None and isinstance(preloaded, dict):
-        logger.debug("graphql_schema_from_store", endpoint=endpoint)
+        logger.debug("graphql_schema_from_store", endpoint=safe_url(endpoint))
         schema = preloaded
     else:
         result = await graphql_fetch(_INTROSPECTION_QUERY, None, endpoint, headers)

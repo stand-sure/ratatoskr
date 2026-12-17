@@ -291,3 +291,35 @@ class TestCreateBackendFromConfig:
 
         backend = create_backend_from_config(FakeSettings())
         assert isinstance(backend, MemoryBackend)
+
+
+@pytest.mark.asyncio
+async def test_old_api_ids_lose_their_credentials(tmp_path):
+    """3.4.2 stored the whole URL; opening the file rewrites it and keeps the recipe."""
+    from types import SimpleNamespace
+
+    from api_agent.recipe.common import build_api_id
+    from api_agent.recipe.sqlite_backend import SQLiteBackend
+
+    path = tmp_path / "recipes.db"
+    backend = SQLiteBackend(str(path))
+    spec, base = "https://api.example.com/o.json", "https://api.example.com/v1?api_key=REALKEY"
+    gql = "https://me:REALKEY@api.example.com/graphql"
+    ids = (
+        f"rest:{spec}|https://api.example.com/v1",
+        f"rest:{spec}|{base}",
+        f"graphql:{gql}",
+        f"rest:{spec}?q=a|b|{base}",  # "|" inside a URL
+    )
+    for i, api_id in enumerate(ids):
+        await backend.save(api_id, "h", f"r{i}", {"n": i}, 1.0, 1.0)
+
+    for _ in range(2):  # the second open changes nothing
+        stored = {row[2]: row[0] for row in await SQLiteBackend(str(path)).load_all()}
+        assert stored.pop("r3").startswith("rest:sha256-")
+        assert stored == {
+            "r0": ids[0],
+            "r1": build_api_id(SimpleNamespace(target_url=spec), "rest", base),
+            "r2": build_api_id(SimpleNamespace(target_url=gql), "graphql"),
+        }
+    assert not any(b"REALKEY" in f.read_bytes() for f in tmp_path.iterdir())

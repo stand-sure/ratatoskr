@@ -81,6 +81,59 @@ class TestBuildUrl:
         with pytest.raises(ValueError, match="No base URL provided"):
             _build_url("/users", base_url="")
 
+    def test_base_url_query_goes_after_the_path(self):
+        base = "https://api.nasa.gov/planetary?api_key=K"
+        assert _build_url("/apod", base) == "https://api.nasa.gov/planetary/apod?api_key=K"
+        assert (
+            _build_url("/apod", base, query_params={"date": "2024-01-01"})
+            == "https://api.nasa.gov/planetary/apod?api_key=K&date=2024-01-01"
+        )
+
+    def test_base_url_query_wins_over_call_params(self):
+        """The base URL is the operator's; a guessed api_key must not replace theirs."""
+        url = _build_url(
+            "/apod", "https://api.example.com?api_key=K", query_params={"api_key": "guess", "n": 1}
+        )
+        assert url == "https://api.example.com/apod?api_key=K&n=1"
+
+    @pytest.mark.parametrize(
+        ("path", "path_params", "expected"),
+        [
+            ("/apod?api_key=guess&d=1", None, "/apod?api_key=K&d=1"),
+            ("/apod?api%5Fkey=guess", None, "/apod?api_key=K"),
+            ("/items/a#b", None, "/items/a?api_key=K"),
+            ("/items/{id}", {"id": "a#b?api_key=guess"}, "/items/a%23b%3Fapi_key=guess?api_key=K"),
+            ("/files/{p}", {"p": "src/a.py"}, "/files/src/a.py?api_key=K"),
+        ],
+    )
+    def test_path_cannot_displace_base_url_query(self, path, path_params, expected):
+        url = _build_url(path, "https://api.example.com?api_key=K", path_params)
+        assert url == "https://api.example.com" + expected
+
+    def test_query_in_path_joins_query_params(self):
+        url = _build_url("/users?a=1", "https://api.example.com", query_params={"b": 2})
+        assert url == "https://api.example.com/users?a=1&b=2"
+
+    @pytest.mark.parametrize(
+        ("base", "expected"),
+        [
+            ("https://s.example/?rest_route=", "https://s.example/?rest_route=/wp/v2/posts&n=1"),
+            ("https://s.example/?k=K&r=/api", "https://s.example/?k=K&r=/api/wp/v2/posts&n=1"),
+            (
+                "https://p.example/?url=https://x.io",
+                "https://p.example/?url=https://x.io/wp/v2/posts&n=1",
+            ),
+        ],
+    )
+    def test_base_url_that_routes_by_query(self, base, expected):
+        """WordPress's ?rest_route= and ?url= proxies take the path as the last value."""
+        assert _build_url("/wp/v2/posts", base, query_params={"n": 1}) == expected
+
+    def test_invalid_base_url_error_hides_query(self):
+        with pytest.raises(ValueError, match="no host") as e:
+            _build_url("/x", "https://?api_key=REALKEY")
+        assert "REALKEY" not in str(e.value)
+
     # --- Bug fix regression tests ---
 
     def test_base_url_with_path_prefix_preserved(self):

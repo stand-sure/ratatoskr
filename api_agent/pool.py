@@ -13,6 +13,12 @@ from .config import settings
 logger = logging.getLogger(__name__)
 
 
+def _log_name(key: str) -> str:
+    """Pool key without the userinfo a URL may carry."""
+    scheme, sep, netloc = key.partition("://")
+    return scheme + sep + netloc.rpartition("@")[2]
+
+
 class ConnectionPool:
     """Manages reusable httpx.AsyncClient instances (keyed by base URL)
     and gRPC channels (keyed by target address)."""
@@ -54,7 +60,7 @@ class ConnectionPool:
                 ),
             )
             self._http_clients[key] = client
-            logger.debug("Created pooled httpx client for %s", key)
+            logger.debug("Created pooled httpx client for %s", _log_name(key))
             return client
 
     async def get_grpc_channel(self, target: str, tls: bool) -> grpc.aio.Channel:
@@ -92,7 +98,7 @@ class ConnectionPool:
             for key, client in self._http_clients.items():
                 if not client.is_closed:
                     await client.aclose()
-                    logger.debug("Closed pooled httpx client for %s", key)
+                    logger.debug("Closed pooled httpx client for %s", _log_name(key))
             self._http_clients.clear()
 
             for (target, tls), channel in self._grpc_channels.items():

@@ -73,18 +73,17 @@ class Settings(BaseSettings):
 
     # LLM Provider
     PROVIDER: str = "openai"  # "openai", "anthropic", or "openai-compat"
-    API_KEY: str = Field(
+    # For PROVIDER. Vendor variables have their own fields, so that one vendor's key is
+    # never mistaken for another's; llm.factory.resolve_llm_endpoint combines them.
+    API_KEY: str = ""
+    BASE_URL: str = ""
+    ANTHROPIC_API_KEY: str = Field(
         default="",
-        validation_alias=AliasChoices("API_AGENT_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"),
-    )
-    BASE_URL: str = Field(
-        default="",
-        validation_alias=AliasChoices("API_AGENT_BASE_URL", "OPENAI_BASE_URL"),
+        validation_alias=AliasChoices("API_AGENT_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"),
     )
     MODEL_NAME: str = ""  # empty = provider default
     REASONING_EFFORT: str = ""  # "low", "medium", "high" - empty = disabled
 
-    # Legacy aliases for backward compatibility
     OPENAI_API_KEY: str = Field(
         default="",
         validation_alias=AliasChoices("API_AGENT_OPENAI_API_KEY", "OPENAI_API_KEY"),
