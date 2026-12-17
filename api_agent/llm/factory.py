@@ -99,10 +99,18 @@ def _resolve_reduction_endpoint(settings: Settings, provider: str) -> tuple[str,
     own_key, own_url = _own_endpoint(settings, provider)
     if url:
         return key or own_key, url
+    if key:
+        if settings.BASE_URL:
+            logger.warning(
+                "schema_reduction_base_url_not_inherited",
+                provider=provider,
+                hint="set API_AGENT_SCHEMA_REDUCTION_BASE_URL if its key is for a gateway",
+            )
+        return key, own_url
     needs_url = provider == "openai-compat" and not own_url
-    if settings.BASE_URL and (needs_url or (settings.API_KEY and not key)):
-        return key or settings.API_KEY, settings.BASE_URL
-    return key or own_key, own_url
+    if settings.BASE_URL and (needs_url or settings.API_KEY):
+        return settings.API_KEY, settings.BASE_URL
+    return own_key, own_url
 
 
 def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
@@ -147,10 +155,13 @@ def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
         from .openai_compat import OpenAICompatProvider
 
         if not base_url:
-            raise ValueError(
-                "openai-compat provider requires base_url "
-                "(set API_AGENT_BASE_URL or API_AGENT_SCHEMA_REDUCTION_BASE_URL)"
+            # Optional step: go without it rather than fail every query.
+            logger.warning(
+                "schema_reduction_provider_skipped",
+                reason="openai-compat needs API_AGENT_SCHEMA_REDUCTION_BASE_URL",
+                provider=provider_type,
             )
+            return None
         return OpenAICompatProvider(
             model=model or _DEFAULT_MODELS.get("openai-compat", "gpt-4o"),
             api_key=api_key or "not-needed",

@@ -2,7 +2,7 @@
 
 import fnmatch
 from typing import Any
-from urllib.parse import parse_qs, unquote_plus, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, unquote, unquote_plus, urlencode, urlparse, urlunparse
 
 import httpx
 import structlog
@@ -46,6 +46,28 @@ def _is_path_allowed(path: str, patterns: list[str]) -> bool:
     return False
 
 
+def _routes_by_query(base_query: str) -> bool:
+    """Whether *base_query* ends in a parameter that can only be waiting for the path.
+
+    Anything else needs an explicit ``{path}``: a value like ``/QUJD`` may be a key. (A
+    bare token with one ``=`` of padding looks like an empty value; write it as ``%3D``.)
+    """
+    name, eq, value = base_query.rpartition("&")[2].partition("=")
+    return bool(eq) and (name == "rest_route" or value in ("", "/") or "://" in unquote(value))
+
+
+def _route_in_query(base_query: str, path: str) -> str:
+    """Put *path* at ``{path}`` as data: it can't start another parameter."""
+    before, _, after = base_query.partition("{path}")
+    value = path.lstrip("/")
+    if "://" in unquote(before.rpartition("&")[2]):
+        # A proxy decodes the value into a URL it requests: keep our escapes for that URL.
+        value = value.replace("%", "%25")
+    value = value.replace("&", "%26").replace("+", "%2B")
+    slash = "" if unquote(before).endswith("/") else "/"
+    return f"{before}{slash}{value}{after}"
+
+
 def _build_url(
     path: str,
     base_url: str,
@@ -58,7 +80,8 @@ def _build_url(
         path: API path (e.g., /users/{id})
         base_url: Base URL for API. Its own query string (e.g., ?api_key=...) is sent
             with every call and wins over a param of the same name in path or query_params.
-            If it contains ``{path}`` or its last value is empty, the path goes there.
+            If it contains ``{path}``, or ends like a route (``_routes_by_query``), the
+            path goes there.
         path_params: Values to substitute in path (e.g., {"id": "123"})
         query_params: Query string parameters (e.g., {"limit": 10})
 
@@ -93,14 +116,10 @@ def _build_url(
     path_query = "&".join(
         pair for pair in path_query.split("&") if unquote_plus(pair.partition("=")[0]) not in fixed
     )
-    _, eq, last_value = base_query.rpartition("&")[2].partition("=")
-    if "{path}" not in base_query and eq and not last_value:
+    if "{path}" not in base_query and _routes_by_query(base_query):
         base_query += "{path}"
     if "{path}" in base_query:
-        # The base routes by query (WordPress ?rest_route=, ?url= proxies): path goes there,
-        # as data that can't start another parameter.
-        value = "/" + path.lstrip("/").replace("&", "%26").replace("+", "%2B")
-        url = f"{base}?{base_query.replace('{path}', value)}"
+        url = f"{base}?{_route_in_query(base_query, path)}"
         base_query = ""
     else:
         url = base.rstrip("/") + "/" + path.lstrip("/")

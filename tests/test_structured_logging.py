@@ -153,6 +153,20 @@ class TestConfigureLogging:
         assert not [s for s in ("HDRSECRET", "REALKEY", "pw@") if s in err]
         assert not recwarn.list
 
+    @pytest.mark.parametrize("log_format", ["console", "json"])
+    def test_urls_are_scrubbed_in_messages_and_fields(self, capsys, log_format):
+        import logging
+
+        configure_logging(log_format=log_format, debug=True)
+        url = "http://me:pw@h/mcp?api_key=REALKEY"
+        logging.getLogger("mcp.client.streamable_http").debug("Connecting to: %s", url)
+        structlog.get_logger(f"test.scrub.{log_format}").info(
+            "x", error=f"no route to {url}", url="http://h/x?a=[REDACTED]"
+        )
+        err = capsys.readouterr().err
+        assert err.count("://h/mcp?[REDACTED]") == 2 and "a=[REDACTED]" in err
+        assert "REALKEY" not in err and "pw@" not in err
+
     def test_console_format_does_not_crash(self, capsys):
         configure_logging(log_format="console", debug=False)
         test_logger = structlog.get_logger("test.console")

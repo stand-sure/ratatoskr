@@ -77,17 +77,18 @@ def _add_request_id(logger: Any, method_name: str, event_dict: dict[str, Any]) -
 
 
 _URL_USERINFO_RE = re.compile(r"(://)[^/\s'\"@]+@")
-_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)[^\s'\"]+")
+# Queries _redact_url already handled keep their parameter names.
+_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)(?![^\s'\"]*\[REDACTED\])[^\s'\"]+")
 
 
-def _scrub_exception_urls(
+def _scrub_urls(
     logger: Any, method_name: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
-    """Drop URL credentials and query strings from traceback text (httpx quotes full URLs)."""
-    text = event_dict.get("exception")
-    if isinstance(text, str):
-        text = _URL_USERINFO_RE.sub(r"\1", text)
-        event_dict["exception"] = _URL_QUERY_RE.sub(r"\1[REDACTED]", text)
+    """Drop URL credentials and query strings from all text: ours, libraries' and tracebacks."""
+    for key, value in event_dict.items():
+        if isinstance(value, str) and "://" in value:
+            value = _URL_USERINFO_RE.sub(r"\1", value)
+            event_dict[key] = _URL_QUERY_RE.sub(r"\1[REDACTED]", value)
     return event_dict
 
 
@@ -133,7 +134,7 @@ def configure_logging(log_format: str = "json", debug: bool = False) -> None:
     # which hold request headers and full URLs.
     renderers: list[Any] = [
         structlog.processors.format_exc_info,
-        _scrub_exception_urls,
+        _scrub_urls,
         structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
         if log_format == "console"
         else structlog.processors.JSONRenderer(),

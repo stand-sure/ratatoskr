@@ -120,6 +120,14 @@ class TestBuildUrl:
             ("rest_route=", "rest_route=/wp/v2/posts&n=1"),
             ("rest_route={path}&k=K", "rest_route=/wp/v2/posts&k=K&n=1"),
             ("url=https%3A%2F%2Fx.io{path}", "url=https%3A%2F%2Fx.io/wp/v2/posts&n=1"),
+            # no doubled slash
+            ("url=https://x.io/{path}", "url=https://x.io/wp/v2/posts&n=1"),
+            ("url=https%3A%2F%2Fx.io%2F{path}", "url=https%3A%2F%2Fx.io%2Fwp/v2/posts&n=1"),
+            # unambiguous without {path}, as before 3.4.3
+            ("rest_route=/", "rest_route=/wp/v2/posts&n=1"),
+            ("rest_route=/x", "rest_route=/x/wp/v2/posts&n=1"),
+            ("k=K&url=https://x.io", "k=K&url=https://x.io/wp/v2/posts&n=1"),
+            ("url=https%3A%2F%2Fx.io", "url=https%3A%2F%2Fx.io/wp/v2/posts&n=1"),
         ],
     )
     def test_base_url_that_routes_by_query(self, query, expected):
@@ -127,7 +135,7 @@ class TestBuildUrl:
         url = _build_url("/wp/v2/posts", f"https://s.example/?{query}", query_params={"n": 1})
         assert url == f"https://s.example/?{expected}"
 
-    @pytest.mark.parametrize("query", ["code=QUJD==", "code=/QUJD", "code=a://b"])
+    @pytest.mark.parametrize("query", ["code=QUJD==", "code=/QUJD"])
     def test_key_that_looks_like_a_route_is_not_one(self, query):
         assert _build_url("/apod", f"https://h/v1?{query}") == f"https://h/v1/apod?{query}"
 
@@ -137,6 +145,19 @@ class TestBuildUrl:
         assert url == "https://s/?k=K&rest_route=/posts/1%26k=guess"
         url = _build_url("/posts/1&rest_route=/users?k=guess&n=1", base)
         assert url == "https://s/?k=K&rest_route=/posts/1%26rest_route=/users&n=1"
+
+    def test_proxied_path_survives_the_proxys_decoding(self):
+        """A ?url= proxy decodes the value once; what it then requests must be our path."""
+        from urllib.parse import parse_qs, urlsplit
+
+        base = "https://p/?url=https://x.io{path}"
+        for path, params, upstream in (
+            ("/posts/{id}", {"id": "1?admin=1"}, "/posts/1%3Fadmin=1"),
+            ("/posts/%252e%252e/users", None, "/posts/%252e%252e/users"),
+            ("/a%20b", None, "/a%20b"),
+        ):
+            query = parse_qs(urlsplit(_build_url(path, base, params)).query)
+            assert query == {"url": [f"https://x.io{upstream}"]}
 
     def test_invalid_base_url_error_hides_query(self):
         with pytest.raises(ValueError, match="no host") as e:
