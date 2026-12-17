@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 import structlog
 
-from .load_error import describe_fetch_error, safe_url
+from .load_error import describe_fetch_error, needs_traceback, safe_url, set_schema_load_error
 from .spec_io import SpecReader, SpecWriter
 
 logger = structlog.get_logger(__name__)
@@ -113,11 +113,13 @@ class SchemaStore:
         try:
             result = await fetcher(source)
         except Exception as e:
+            reason = describe_fetch_error(e)
+            set_schema_load_error(reason)
             logger.warning(
                 "schema_fetch_failed",
                 source=safe_url(source),
-                reason=describe_fetch_error(e),
-                exc_info=True,
+                reason=reason,
+                exc_info=needs_traceback(e),
             )
             return None
 

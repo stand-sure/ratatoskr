@@ -19,6 +19,7 @@ from api_agent.middleware import DynamicToolNamingMiddleware
 from api_agent.rest.schema_loader import load_openapi_spec
 from api_agent.schema.load_error import (
     describe_fetch_error,
+    needs_traceback,
     safe_url,
     schema_failure_message,
     set_schema_load_error,
@@ -189,3 +190,81 @@ def test_json_logs_carry_the_exception_without_url_secrets(capsys) -> None:
     assert "s3cret" not in out["exception"] and "pw@" not in out["exception"]
     assert "exc_info" not in out
     assert sys.exc_info() == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (_caused(ConnectionRefusedError(61, "refused")), False),
+        (_caused(socket.gaierror(8, "nodename")), False),
+        (httpx.ReadTimeout("x"), False),
+        (_status_error(404), False),
+        (json.JSONDecodeError("Expecting value", "<html>", 0), False),
+        # the reason alone doesn't say enough to act on
+        (_caused(ssl.SSLError("bad cert")), True),
+        (httpx.ConnectError("x"), True),
+        (RuntimeError("surprise"), True),
+    ],
+)
+def test_only_unexplained_failures_need_a_traceback(exc: Exception, expected: bool) -> None:
+    assert needs_traceback(exc) is expected
+
+
+@pytest.mark.parametrize(
+    ("error", "has_traceback"),
+    [(_caused(ConnectionRefusedError(61, "refused")), False), (RuntimeError("surprise"), True)],
+)
+@pytest.mark.asyncio
+async def test_loader_log_has_traceback_only_when_needed(error, has_traceback, capsys) -> None:
+    def fail(_req):
+        raise error
+
+    configure_logging(log_format="json")
+    with (
+        _pool(fail),
+        patch("api_agent.rest.schema_loader.logger", structlog.get_logger("test.loader")),
+    ):
+        await load_openapi_spec(URL)
+    out = json.loads(capsys.readouterr().err.strip().split("\n")[-1])
+    assert out["event"] == "openapi_spec_load_failed"
+    assert out["reason"] == describe_fetch_error(error)
+    assert ("exception" in out) is has_traceback
+
+
+@pytest.fixture
+def startup_target(monkeypatch):
+    from api_agent.schema import startup
+    from api_agent.schema.spec_cache import SchemaStore
+
+    def run(fetch, api_type="rest"):
+        monkeypatch.setattr(startup.settings, "DEFAULT_TARGET_URL", URL)
+        monkeypatch.setattr(startup.settings, "DEFAULT_API_TYPE", api_type)
+        monkeypatch.setattr(startup, "SCHEMA_STORE", SchemaStore())
+        monkeypatch.setattr(startup, "_http_fetcher", fetch)
+        return startup
+
+    yield run
+    startup._status = None
+
+
+@pytest.mark.parametrize(
+    ("fetch", "expected"),
+    [
+        (AsyncMock(side_effect=_status_error(404)), "HTTP 404"),
+        (AsyncMock(return_value=None), "no schema was returned"),
+        (AsyncMock(return_value="<html>"), "response is not a JSON or YAML object"),
+        (AsyncMock(return_value={"openapi": "3.0.3"}), "ok"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_startup_status(startup_target, fetch, expected: str) -> None:
+    startup = startup_target(fetch)
+    await startup.load_configured_schemas()
+    assert startup.schema_status() == expected
+
+
+@pytest.mark.asyncio
+async def test_startup_status_is_unknown_when_not_preloaded(startup_target) -> None:
+    startup = startup_target(AsyncMock(), api_type="graphql")
+    await startup.load_configured_schemas()
+    assert startup.schema_status() is None

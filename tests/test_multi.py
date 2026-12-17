@@ -272,6 +272,30 @@ def _get(url: str) -> int:
         return resp.status
 
 
+@pytest.mark.parametrize(
+    ("status", "headers", "expected"),
+    [
+        ("connection refused", {}, "'swapi' has no API schema yet: connection refused"),
+        ("HTTP 401 (check the auth headers)", {}, "HTTP 401"),
+        # start-up fetches without headers; a client request sends them and may succeed
+        ("HTTP 401 (check the auth headers)", {"Authorization": "x"}, None),
+        ("HTTP 404", {"Authorization": "x"}, "HTTP 404"),
+        ("ok", {}, None),
+        (None, {}, None),
+    ],
+)
+def test_schema_note(monkeypatch, status, headers, expected) -> None:
+    data = _cfg()
+    data["instance"][0]["headers"] = headers
+    cfg = parse_config(data)
+    monkeypatch.setattr(multi, "_schema_status", lambda _cfg, _inst: status)
+    note = multi._schema_note(cfg, cfg.instances[0])
+    if expected is None:
+        assert note is None
+    else:
+        assert note is not None and expected in note
+
+
 def test_up_starts_and_stops_instances(tmp_path: Path) -> None:
     ports = [_free_port(), _free_port()]
     dead = "http://127.0.0.1:9/graphql"  # refused at once; start-up schema load is non-fatal
@@ -288,7 +312,7 @@ url = "{dead}"
 port = {ports[0]}
 [[instance]]
 name = "two"
-type = "graphql"
+type = "rest"
 url = "{dead}"
 port = {ports[1]}
 """
@@ -310,13 +334,14 @@ port = {ports[1]}
     seen: list[str] = []
     try:
         deadline = time.monotonic() + 90
-        while not any("all instances ready" in ln for ln in seen):
+        while not any("'two' has no API schema yet: connection refused" in ln for ln in seen):
             assert proc.poll() is None, "".join(seen)
             assert time.monotonic() < deadline, "".join(seen)
             try:
                 seen.append(lines.get(timeout=1))
             except queue.Empty:
                 pass
+        assert any("all instances ready" in ln for ln in seen)
         for port in ports:
             assert _get(f"http://127.0.0.1:{port}/health") == 200
         assert any(ln.startswith("[one]") for ln in seen)

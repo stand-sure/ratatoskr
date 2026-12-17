@@ -10,7 +10,7 @@ import yaml
 
 from ..pool import pool
 from ..sanitize import sanitize_schema_text
-from ..schema.load_error import describe_fetch_error, set_schema_load_error
+from ..schema.load_error import describe_fetch_error, needs_traceback, set_schema_load_error
 from ..schema.spec_cache import SCHEMA_STORE
 from ..utils.http import bounded_request
 
@@ -76,7 +76,7 @@ async def load_openapi_spec(
     except Exception as e:
         reason = describe_fetch_error(e)
         set_schema_load_error(reason)
-        logger.exception("openapi_spec_load_failed", reason=reason)
+        logger.error("openapi_spec_load_failed", reason=reason, exc_info=needs_traceback(e))
         return {}
 
 
