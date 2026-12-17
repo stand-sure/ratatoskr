@@ -15,6 +15,7 @@ import structlog
 from ..config import settings
 from ..pool import pool
 from ..utils.http import bounded_request
+from .load_error import safe_url
 from .spec_cache import SCHEMA_STORE
 
 logger = structlog.get_logger(__name__)
@@ -70,11 +71,11 @@ async def load_configured_schemas() -> int:
     try:
         result = await SCHEMA_STORE.load(target_url, fetcher=_http_fetcher)
         if result is not None:
-            logger.info("schema_startup_loaded", source=target_url, api_type=api_type)
+            logger.info("schema_startup_loaded", source=safe_url(target_url), api_type=api_type)
             return 1
         else:
-            logger.warning("schema_startup_empty", source=target_url)
+            logger.warning("schema_startup_empty", source=safe_url(target_url))
             return 0
     except Exception:
-        logger.warning("schema_startup_failed", source=target_url, exc_info=True)
+        logger.warning("schema_startup_failed", source=safe_url(target_url), exc_info=True)
         return 0

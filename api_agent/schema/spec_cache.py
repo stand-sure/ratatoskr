@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 import structlog
 
+from .load_error import describe_fetch_error, safe_url
 from .spec_io import SpecReader, SpecWriter
 
 logger = structlog.get_logger(__name__)
@@ -94,9 +95,9 @@ class SchemaStore:
             result = SpecReader.read_file(local_path)
             if result is not None:
                 self._schemas[source] = result
-                logger.info("schema_loaded_from_file", source=source)
+                logger.info("schema_loaded_from_file", source=safe_url(source))
             else:
-                logger.warning("schema_file_not_found", source=source)
+                logger.warning("schema_file_not_found", source=safe_url(source))
             return result
 
         # HTTP URL — check disk cache first
@@ -105,14 +106,19 @@ class SchemaStore:
             cached = SpecReader.read_file(cache_path)
             if cached is not None:
                 self._schemas[source] = cached
-                logger.info("schema_loaded_from_cache", source=source, path=cache_path)
+                logger.info("schema_loaded_from_cache", source=safe_url(source), path=cache_path)
                 return cached
 
         # Fetch from network
         try:
             result = await fetcher(source)
-        except Exception:
-            logger.warning("schema_fetch_failed", source=source, exc_info=True)
+        except Exception as e:
+            logger.warning(
+                "schema_fetch_failed",
+                source=safe_url(source),
+                reason=describe_fetch_error(e),
+                exc_info=True,
+            )
             return None
 
         if result is None:
@@ -124,7 +130,7 @@ class SchemaStore:
             cache_path = os.path.join(self._cache_dir, _cache_filename(source))
             try:
                 SpecWriter.write_file(cache_path, result)
-                logger.info("schema_saved_to_cache", source=source, path=cache_path)
+                logger.info("schema_saved_to_cache", source=safe_url(source), path=cache_path)
             except Exception:
                 logger.warning("schema_cache_write_failed", path=cache_path, exc_info=True)
 

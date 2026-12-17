@@ -7,6 +7,7 @@ import pytest
 from fastmcp.exceptions import NotFoundError, ValidationError
 from fastmcp.server.middleware import MiddlewareContext
 from mcp import types as mt
+from mcp.shared.exceptions import MCPError
 from mcp.types import Tool
 
 from api_agent.context import RequestContext
@@ -130,7 +131,7 @@ class TestSchemaLoadGuards:
                         "x-target-url": req_ctx.target_url,
                         "x-api-type": req_ctx.api_type,
                     }
-                    with pytest.raises(RuntimeError, match="Failed to load OpenAPI schema"):
+                    with pytest.raises(MCPError, match="Failed to load OpenAPI schema"):
                         await middleware.on_list_tools(_dummy_list_context(), call_next)
 
     @pytest.mark.asyncio
@@ -161,7 +162,7 @@ class TestSchemaLoadGuards:
                         "x-target-url": req_ctx.target_url,
                         "x-api-type": req_ctx.api_type,
                     }
-                    with pytest.raises(RuntimeError, match="Failed to load GraphQL schema"):
+                    with pytest.raises(MCPError, match="Failed to load GraphQL schema"):
                         await middleware.on_list_tools(_dummy_list_context(), call_next)
 
 

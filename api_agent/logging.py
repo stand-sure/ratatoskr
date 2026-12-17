@@ -9,7 +9,9 @@ Configure via API_AGENT_LOG_FORMAT env var: 'json' (default) or 'console'.
 from __future__ import annotations
 
 import logging
+import re
 import sys
+from collections.abc import MutableMapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -74,6 +76,21 @@ def _add_request_id(logger: Any, method_name: str, event_dict: dict[str, Any]) -
     return event_dict
 
 
+_URL_USERINFO_RE = re.compile(r"(://)[^/\s'\"@]+@")
+_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)[^\s'\"]+")
+
+
+def _scrub_exception_urls(
+    logger: Any, method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """Drop URL credentials and query strings from traceback text (httpx quotes full URLs)."""
+    text = event_dict.get("exception")
+    if isinstance(text, str):
+        text = _URL_USERINFO_RE.sub(r"\1", text)
+        event_dict["exception"] = _URL_QUERY_RE.sub(r"\1[REDACTED]", text)
+    return event_dict
+
+
 def set_request_id(request_id: str) -> None:
     """Set the request_id for the current context."""
     _request_id_var.set(request_id)
@@ -112,10 +129,15 @@ def configure_logging(log_format: str = "json", debug: bool = False) -> None:
         _redact_sensitive_data,
     ]
 
+    # ConsoleRenderer prints exc_info itself; JSONRenderer would emit a bare `true`.
     if log_format == "console":
-        renderer: structlog.types.Processor = structlog.dev.ConsoleRenderer()
+        renderers: list[Any] = [structlog.dev.ConsoleRenderer()]
     else:
-        renderer = structlog.processors.JSONRenderer()
+        renderers = [
+            structlog.processors.format_exc_info,
+            _scrub_exception_urls,
+            structlog.processors.JSONRenderer(),
+        ]
 
     structlog.configure(
         processors=[
@@ -130,7 +152,7 @@ def configure_logging(log_format: str = "json", debug: bool = False) -> None:
     formatter = structlog.stdlib.ProcessorFormatter(
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-            renderer,
+            *renderers,
         ],
         foreign_pre_chain=shared_processors,
     )
