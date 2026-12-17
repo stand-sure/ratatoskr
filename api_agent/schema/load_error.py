@@ -50,7 +50,11 @@ def text_digest(text: str) -> str:
 
 
 def url_id(url: str) -> str:
-    """*url* as a stable identifier: whatever ``safe_url`` drops becomes a digest."""
+    """*url* as a stable identifier: whatever ``safe_url`` drops becomes a digest.
+
+    Never contains "|", which separates the URLs in a recipe's api_id.
+    """
+    url = url.replace("|", "%7C")
     if not any(c in url for c in "?#@") or (safe := safe_url(url)) == url:
         return url
     if _DIGEST.sub("", url) == safe:  # already an identifier

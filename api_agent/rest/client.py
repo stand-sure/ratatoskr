@@ -1,8 +1,9 @@
 """REST API client with unsafe method blocking."""
 
 import fnmatch
+import re
 from typing import Any
-from urllib.parse import parse_qs, unquote_plus, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, unquote, unquote_plus, urlencode, urlparse, urlunparse
 
 import httpx
 import structlog
@@ -30,7 +31,9 @@ def _redact_url(url: str) -> str:
     if parsed.query:
         pairs = (pair.partition("=") for pair in parsed.query.split("&"))
         redacted_query = "&".join(
-            f"{name}=[REDACTED]" if eq else "[REDACTED]" for name, eq, _ in pairs
+            # "dG9rZW4=" is a padded token, not a name
+            f"{name}=[REDACTED]" if value.strip("=") else "[REDACTED]"
+            for name, _, value in pairs
         )
         parsed = parsed._replace(query=redacted_query)
     return urlunparse(parsed)
@@ -42,6 +45,36 @@ def _is_path_allowed(path: str, patterns: list[str]) -> bool:
         if fnmatch.fnmatch(path, pattern):
             return True
     return False
+
+
+def _param_keys(name: str) -> set[str]:
+    """Names a server may read *name* as. PHP turns ``a.b``, ``a b`` and ``a[b`` into ``a_b``
+    and ``a[]`` into ``a``."""
+    name = name.lstrip(" ").partition("\0")[0]
+    return {re.sub(r"[ .\[]", "_", name), re.sub(r"[ .]", "_", name.partition("[")[0])}
+
+
+def _routes_by_query(base_query: str) -> bool:
+    """Whether *base_query* ends in a parameter that can only be waiting for the path.
+
+    Anything else needs an explicit ``{path}``: a value like ``/QUJD`` may be a key. (A
+    bare token with one ``=`` of padding looks like an empty value; write it as ``%3D``.)
+    """
+    name, eq, value = base_query.rpartition("&")[2].partition("=")
+    return bool(eq) and (name == "rest_route" or value in ("", "/") or "://" in unquote(value))
+
+
+def _route_in_query(base_query: str, path: str) -> str:
+    """Put *path* at ``{path}`` as data: it can't start another parameter."""
+    before, _, after = base_query.partition("{path}")
+    value = path.lstrip("/")
+    if before.rpartition("&")[2].partition("=")[0] != "rest_route":
+        # A proxy decodes the value into a URL it requests: keep our escapes for that URL.
+        # (WordPress uses the decoded value itself.)
+        value = value.replace("%", "%25")
+    value = value.replace("&", "%26").replace("+", "%2B")
+    slash = "" if unquote(before).endswith("/") else "/"
+    return f"{before}{slash}{value}{after}"
 
 
 def _build_url(
@@ -56,7 +89,8 @@ def _build_url(
         path: API path (e.g., /users/{id})
         base_url: Base URL for API. Its own query string (e.g., ?api_key=...) is sent
             with every call and wins over a param of the same name in path or query_params.
-            If its last value is empty or a path/URL, the path is appended to that value.
+            If it contains ``{path}``, or ends like a route (``_routes_by_query``), the
+            path goes there.
         path_params: Values to substitute in path (e.g., {"id": "123"})
         query_params: Query string parameters (e.g., {"limit": 10})
 
@@ -84,17 +118,21 @@ def _build_url(
 
     base, _, base_query = base_url.partition("#")[0].partition("?")
     path, _, path_query = path.partition("#")[0].partition("?")
-    fixed = parse_qs(base_query, keep_blank_values=True)
+    fixed = set[str]().union(*map(_param_keys, parse_qs(base_query, keep_blank_values=True)))
     call_params = {
-        k: v for k, v in (query_params or {}).items() if v is not None and k not in fixed
+        k: v
+        for k, v in (query_params or {}).items()
+        if v is not None and not _param_keys(k) & fixed
     }
     path_query = "&".join(
-        pair for pair in path_query.split("&") if unquote_plus(pair.partition("=")[0]) not in fixed
+        pair
+        for pair in path_query.split("&")
+        if not _param_keys(unquote_plus(pair.partition("=")[0])) & fixed
     )
-    last_value = base_query.rpartition("&")[2].partition("=")[2]
-    if base_query.endswith("=") or last_value.startswith("/") or "://" in last_value:
-        # The base routes by query (WordPress ?rest_route=, ?url= proxies): path goes there.
-        url = f"{base}?{base_query.rstrip('/')}/{path.lstrip('/')}"
+    if "{path}" not in base_query and _routes_by_query(base_query):
+        base_query += "{path}"
+    if "{path}" in base_query:
+        url = f"{base}?{_route_in_query(base_query, path)}"
         base_query = ""
     else:
         url = base.rstrip("/") + "/" + path.lstrip("/")

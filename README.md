@@ -455,7 +455,7 @@ env = { API_AGENT_BASE_URL = "http://localhost:11434/v1" }
 | `X-API-Type`           | Yes      | `graphql` or `rest`                                        |
 | `X-Target-Headers`     | No       | JSON auth headers, e.g. `{"Authorization": "Bearer xxx"}`  |
 | `X-API-Name`           | No       | Override tool name prefix (default: auto-generated)        |
-| `X-Base-URL`           | No       | Override base URL for REST API calls                       |
+| `X-Base-URL`           | No       | Override base URL for REST API calls. Its query string is sent with every call; for APIs that route by query, put `{path}` where the path goes (`https://example.com/?rest_route={path}`) |
 | `X-Allow-Unsafe-Paths` | No       | Header string containing JSON array of `fnmatch` globs (`*`, `?`) for POST/PUT/DELETE/PATCH |
 | `X-Poll-Paths`         | No       | Header string containing JSON array of polling path patterns (enables poll tool) |
 | `X-Include-Result`     | No       | Include full uncapped `result` field in output             |
@@ -571,7 +571,7 @@ CLI arguments override environment variables.
 | `API_AGENT_HEADER_ENV_INTERPOLATION` | No | false                    | Fill `${NAME}` in target URL/headers from `API_AGENT_HDR_<NAME>` ([details](#environment-placeholders-name)) |
 | `API_AGENT_SCHEMA_REDUCTION_PROVIDER` | No | (inherits `PROVIDER`)    | LLM provider for schema reduction  |
 | `API_AGENT_SCHEMA_REDUCTION_MODEL` | No    | (provider default)        | Model for schema reduction         |
-| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM. If `SCHEMA_REDUCTION_PROVIDER` differs from `PROVIDER`, `API_KEY` is inherited only together with `BASE_URL` (a gateway); otherwise that provider's own variable is used |
+| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM. If `SCHEMA_REDUCTION_PROVIDER` differs from `PROVIDER`, `API_KEY` is inherited only together with `BASE_URL` (a gateway); otherwise that provider's own variable is used. If you set this key and `BASE_URL`, set `SCHEMA_REDUCTION_BASE_URL` too, or schema reduction is skipped |
 | `API_AGENT_SCHEMA_REDUCTION_BASE_URL` | No | (inherits `BASE_URL`)    | Endpoint for schema reduction LLM (same rule) |
 | `API_AGENT_CORS_ALLOWED_ORIGINS` | No     | (empty)                   | Comma-separated browser origins allowed to call the server; requests from any other `Origin` get 403. Empty refuses all browsers, `*` allows any. Non-browser MCP clients are unaffected. |
 | `API_AGENT_HTTP_MAX_RESPONSE_BYTES` | No  | 10000000                  | Max size of any outbound response (spec, API call) |

@@ -115,19 +115,62 @@ class TestBuildUrl:
         assert url == "https://api.example.com/users?a=1&b=2"
 
     @pytest.mark.parametrize(
-        ("base", "expected"),
+        ("query", "expected"),
         [
-            ("https://s.example/?rest_route=", "https://s.example/?rest_route=/wp/v2/posts&n=1"),
-            ("https://s.example/?k=K&r=/api", "https://s.example/?k=K&r=/api/wp/v2/posts&n=1"),
-            (
-                "https://p.example/?url=https://x.io",
-                "https://p.example/?url=https://x.io/wp/v2/posts&n=1",
-            ),
+            ("rest_route=", "rest_route=/wp/v2/posts&n=1"),
+            ("rest_route={path}&k=K", "rest_route=/wp/v2/posts&k=K&n=1"),
+            ("url=https%3A%2F%2Fx.io{path}", "url=https%3A%2F%2Fx.io/wp/v2/posts&n=1"),
+            # no doubled slash
+            ("url=https://x.io/{path}", "url=https://x.io/wp/v2/posts&n=1"),
+            ("url=https%3A%2F%2Fx.io%2F{path}", "url=https%3A%2F%2Fx.io%2Fwp/v2/posts&n=1"),
+            # unambiguous without {path}, as before 3.4.3
+            ("rest_route=/", "rest_route=/wp/v2/posts&n=1"),
+            ("rest_route=/x", "rest_route=/x/wp/v2/posts&n=1"),
+            ("k=K&url=https://x.io", "k=K&url=https://x.io/wp/v2/posts&n=1"),
+            ("url=https%3A%2F%2Fx.io", "url=https%3A%2F%2Fx.io/wp/v2/posts&n=1"),
         ],
     )
-    def test_base_url_that_routes_by_query(self, base, expected):
-        """WordPress's ?rest_route= and ?url= proxies take the path as the last value."""
-        assert _build_url("/wp/v2/posts", base, query_params={"n": 1}) == expected
+    def test_base_url_that_routes_by_query(self, query, expected):
+        """WordPress's ?rest_route= and ?url= proxies take the path inside the query."""
+        url = _build_url("/wp/v2/posts", f"https://s.example/?{query}", query_params={"n": 1})
+        assert url == f"https://s.example/?{expected}"
+
+    @pytest.mark.parametrize("query", ["code=QUJD==", "code=/QUJD"])
+    def test_key_that_looks_like_a_route_is_not_one(self, query):
+        assert _build_url("/apod", f"https://h/v1?{query}") == f"https://h/v1/apod?{query}"
+
+    def test_routed_path_cannot_add_params(self):
+        base = "https://s/?k=K&rest_route="
+        url = _build_url("/posts/{id}", base, {"id": "1&k=guess"})
+        assert url == "https://s/?k=K&rest_route=/posts/1%26k=guess"
+        url = _build_url("/posts/1&rest_route=/users?k=guess&n=1", base)
+        assert url == "https://s/?k=K&rest_route=/posts/1%26rest_route=/users&n=1"
+
+    @pytest.mark.parametrize(
+        "name", ["rest.route", "rest route", "rest_route[]", "rest[route", "k"]
+    )
+    def test_php_spellings_cannot_replace_base_params(self, name):
+        """PHP reads all of these as rest_route, last one wins."""
+        from urllib.parse import quote
+
+        base = "https://s/?k=K&rest_route="
+        expected = "https://s/?k=K&rest_route=/posts"
+        assert _build_url("/posts", base, query_params={name: "/users"}) == expected
+        assert _build_url(f"/posts?{quote(name)}=/users", base) == expected
+
+    @pytest.mark.parametrize("target", ["https://x.io", "x.io"])
+    def test_proxied_path_survives_the_proxys_decoding(self, target):
+        """A ?url= proxy decodes the value once; what it then requests must be our path."""
+        from urllib.parse import parse_qs, urlsplit
+
+        base = f"https://p/?url={target}{{path}}"
+        for path, params, upstream in (
+            ("/posts/{id}", {"id": "1?admin=1"}, "/posts/1%3Fadmin=1"),
+            ("/posts/%252e%252e/users", None, "/posts/%252e%252e/users"),
+            ("/a%20b", None, "/a%20b"),
+        ):
+            query = parse_qs(urlsplit(_build_url(path, base, params)).query)
+            assert query == {"url": [f"{target}{upstream}"]}
 
     def test_invalid_base_url_error_hides_query(self):
         with pytest.raises(ValueError, match="no host") as e:

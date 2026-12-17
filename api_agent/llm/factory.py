@@ -99,10 +99,12 @@ def _resolve_reduction_endpoint(settings: Settings, provider: str) -> tuple[str,
     own_key, own_url = _own_endpoint(settings, provider)
     if url:
         return key or own_key, url
+    if key:
+        return key, own_url
     needs_url = provider == "openai-compat" and not own_url
-    if settings.BASE_URL and (settings.API_KEY or needs_url):
-        return key or settings.API_KEY, settings.BASE_URL
-    return key or own_key, own_url
+    if settings.BASE_URL and (needs_url or settings.API_KEY):
+        return settings.API_KEY, settings.BASE_URL
+    return own_key, own_url
 
 
 def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
@@ -112,6 +114,20 @@ def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
     Timeout is baked into the HTTP client at construction time (S-1).
     """
     provider_type = (settings.SCHEMA_REDUCTION_PROVIDER or settings.PROVIDER).lower()
+    if (
+        settings.SCHEMA_REDUCTION_API_KEY
+        and settings.BASE_URL
+        and not settings.SCHEMA_REDUCTION_BASE_URL
+        and provider_type != settings.PROVIDER.lower()
+    ):
+        # The key may be for the gateway or for the vendor; a wrong guess discloses it.
+        logger.warning(
+            "schema_reduction_provider_skipped",
+            reason="set API_AGENT_SCHEMA_REDUCTION_BASE_URL to say where its API key belongs",
+            provider=provider_type,
+        )
+        return None
+
     api_key, base_url = _resolve_reduction_endpoint(settings, provider_type)
     model = settings.SCHEMA_REDUCTION_MODEL  # "" = provider default
     timeout_s = settings.SCHEMA_REDUCTION_TIMEOUT_MS / 1000
@@ -147,10 +163,13 @@ def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
         from .openai_compat import OpenAICompatProvider
 
         if not base_url:
-            raise ValueError(
-                "openai-compat provider requires base_url "
-                "(set API_AGENT_BASE_URL or API_AGENT_SCHEMA_REDUCTION_BASE_URL)"
+            # Optional step: go without it rather than fail every query.
+            logger.warning(
+                "schema_reduction_provider_skipped",
+                reason="openai-compat needs API_AGENT_SCHEMA_REDUCTION_BASE_URL",
+                provider=provider_type,
             )
+            return None
         return OpenAICompatProvider(
             model=model or _DEFAULT_MODELS.get("openai-compat", "gpt-4o"),
             api_key=api_key or "not-needed",

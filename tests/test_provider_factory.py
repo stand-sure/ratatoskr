@@ -163,15 +163,14 @@ class TestFactoryTimeout:
 
 
 class TestFactoryCompatRequiresBaseUrl:
-    """openai-compat without base_url should raise ValueError."""
+    """Schema reduction is optional: without a usable endpoint it is skipped."""
 
-    def test_raises_when_compat_has_no_base_url(self, monkeypatch):
-        """BUG fix: openai-compat requires base_url, same as create_provider()."""
+    def test_skipped_when_compat_has_no_base_url(self, monkeypatch):
+        """Raising here failed every query; a main openai-compat provider still raises."""
         monkeypatch.setenv("API_AGENT_PROVIDER", "openai-compat")
         # No BASE_URL set
         s = Settings()
-        with pytest.raises(ValueError, match="base_url"):
-            create_schema_reduction_provider(s)
+        assert create_schema_reduction_provider(s) is None
 
 
 class TestFactoryUnknownProvider:
@@ -291,6 +290,32 @@ class TestKeyMatchesProvider:
             monkeypatch.setenv(f"API_AGENT_{name}", value)
         p = create_schema_reduction_provider(Settings())
         assert (_key(p), str(getattr(p, "client").base_url).rstrip("/")) == (key, url.rstrip("/"))
+
+    def test_reduction_key_not_sent_to_the_main_server(self, monkeypatch):
+        monkeypatch.setenv("API_AGENT_PROVIDER", "openai-compat")
+        monkeypatch.setenv("API_AGENT_API_KEY", "dummy")
+        monkeypatch.setenv("API_AGENT_BASE_URL", "http://gpu:8000/v1")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "anthropic")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_API_KEY", "sk-reduction")
+        # It may be a gateway key or a vendor key: guessing would leak it one way or the other.
+        assert create_schema_reduction_provider(Settings()) is None
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_BASE_URL", "https://api.anthropic.com")
+        assert _key(create_schema_reduction_provider(Settings())) == "sk-reduction"
+
+    def test_reduction_key_without_a_url_warns(self, monkeypatch):
+        """openai-compat has no default endpoint, so it is skipped, not sent to the main one."""
+        from unittest.mock import patch
+
+        from api_agent.llm import factory
+
+        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
+        monkeypatch.setenv("API_AGENT_BASE_URL", "http://gw:4000")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "openai-compat")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_API_KEY", "sk-other")
+        with patch.object(factory, "logger") as log:
+            assert create_schema_reduction_provider(Settings()) is None
+        assert "API_AGENT_SCHEMA_REDUCTION_BASE_URL" in str(log.warning.call_args_list)
+        assert "sk-other" not in str(log.mock_calls)
 
     def test_main_key_not_sent_to_another_providers_server(self, monkeypatch):
         monkeypatch.delenv("OPENAI_API_KEY")

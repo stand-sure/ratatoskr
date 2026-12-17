@@ -77,17 +77,36 @@ def _add_request_id(logger: Any, method_name: str, event_dict: dict[str, Any]) -
 
 
 _URL_USERINFO_RE = re.compile(r"(://)[^/\s'\"@]+@")
-_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)[^\s'\"]+")
+_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)([^\s'\"]+)")
+_REDACTED_PAIR_RE = re.compile(r"([^=]*=)?\[REDACTED\]")
 
 
-def _scrub_exception_urls(
+def _scrub_query(match: re.Match[str]) -> str:
+    # Queries _redact_url already handled keep their parameter names.
+    if all(_REDACTED_PAIR_RE.fullmatch(pair) for pair in match[2].split("&")):
+        return match[0]
+    return f"{match[1]}[REDACTED]"
+
+
+def _scrub_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _scrub_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_scrub_value(v) for v in value]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    text = value if isinstance(value, str) else repr(value)
+    if "://" not in text:
+        return value
+    return _URL_QUERY_RE.sub(_scrub_query, _URL_USERINFO_RE.sub(r"\1", text))
+
+
+def _scrub_urls(
     logger: Any, method_name: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
-    """Drop URL credentials and query strings from traceback text (httpx quotes full URLs)."""
-    text = event_dict.get("exception")
-    if isinstance(text, str):
-        text = _URL_USERINFO_RE.sub(r"\1", text)
-        event_dict["exception"] = _URL_QUERY_RE.sub(r"\1[REDACTED]", text)
+    """Drop URL credentials and query strings from all values: ours, libraries', tracebacks."""
+    for key, value in event_dict.items():
+        event_dict[key] = _scrub_value(value)
     return event_dict
 
 
@@ -129,15 +148,15 @@ def configure_logging(log_format: str = "json", debug: bool = False) -> None:
         _redact_sensitive_data,
     ]
 
-    # ConsoleRenderer prints exc_info itself; JSONRenderer would emit a bare `true`.
-    if log_format == "console":
-        renderers: list[Any] = [structlog.dev.ConsoleRenderer()]
-    else:
-        renderers = [
-            structlog.processors.format_exc_info,
-            _scrub_exception_urls,
-            structlog.processors.JSONRenderer(),
-        ]
+    # Format tracebacks here, not in ConsoleRenderer: its default shows local variables,
+    # which hold request headers and full URLs.
+    renderers: list[Any] = [
+        structlog.processors.format_exc_info,
+        _scrub_urls,
+        structlog.dev.ConsoleRenderer(exception_formatter=structlog.dev.plain_traceback)
+        if log_format == "console"
+        else structlog.processors.JSONRenderer(),
+    ]
 
     structlog.configure(
         processors=[
@@ -164,6 +183,12 @@ def configure_logging(log_format: str = "json", debug: bool = False) -> None:
     handler.setFormatter(formatter)
     root_logger.addHandler(handler)
     root_logger.setLevel(log_level)
+
+    # These bring their own handlers, which would bypass the formatter's redaction
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastmcp"):
+        library_logger = logging.getLogger(name)
+        library_logger.handlers.clear()
+        library_logger.propagate = True
 
     # Quiet down noisy third-party loggers
     for name in ("httpx", "httpcore", "uvicorn.access"):
