@@ -203,6 +203,7 @@ def test_build_api_id_holds_no_url_credentials():
     assert "SECRET" not in a and "pw" not in a and "api_key" not in a
     assert a == again and a != b  # still separates different credentials
     assert "pw" not in build_api_id(ctx, "graphql")
+    assert "pw" not in build_api_id(ctx, "rest", "me:pw@api.example.com/v1?k=1")
 
 
 def test_build_api_id_rest():

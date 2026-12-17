@@ -71,36 +71,49 @@ def create_provider(
         )
 
 
-def resolve_llm_endpoint(settings: Settings, provider: str) -> tuple[str, str]:
-    """(api_key, base_url) for *provider*, "" where unset.
+def _own_endpoint(settings: Settings, provider: str) -> tuple[str, str]:
+    """(api_key, base_url) from *provider*'s own variables, "" where unset."""
+    if provider == "anthropic":
+        return settings.ANTHROPIC_API_KEY, ""
+    return settings.OPENAI_API_KEY, settings.OPENAI_BASE_URL
 
-    API_AGENT_API_KEY / API_AGENT_BASE_URL describe the main provider and win for it.
-    Otherwise a vendor gets only its own variables: one vendor's key must never reach
-    another's endpoint just because both are exported. A different vendor used for schema
-    reduction prefers its own key, and inherits the API_AGENT_* pair only without one.
-    """
-    if provider.lower() == "anthropic":
-        own_key, own_url = settings.ANTHROPIC_API_KEY, ""
-    else:
-        own_key, own_url = settings.OPENAI_API_KEY, settings.OPENAI_BASE_URL
 
-    same_vendor = (provider.lower() == "anthropic") == (settings.PROVIDER.lower() == "anthropic")
-    if own_key and not same_vendor:
-        return own_key, own_url
+def resolve_llm_endpoint(settings: Settings) -> tuple[str, str]:
+    """(api_key, base_url) for the main provider: API_AGENT_* first, then its own variables."""
+    own_key, own_url = _own_endpoint(settings, settings.PROVIDER.lower())
     return settings.API_KEY or own_key, settings.BASE_URL or own_url
+
+
+def _resolve_reduction_endpoint(settings: Settings, provider: str) -> tuple[str, str]:
+    """(api_key, base_url) for schema reduction.
+
+    With the main provider, unset values are inherited. With a different one, a key only
+    goes to the endpoint it was configured for: API_AGENT_API_KEY is inherited together
+    with API_AGENT_BASE_URL (a gateway), never on its own.
+    """
+    key, url = settings.SCHEMA_REDUCTION_API_KEY, settings.SCHEMA_REDUCTION_BASE_URL
+    if provider == settings.PROVIDER.lower():
+        main_key, main_url = resolve_llm_endpoint(settings)
+        return key or main_key, url or main_url
+
+    own_key, own_url = _own_endpoint(settings, provider)
+    if url:
+        return key or own_key, url
+    needs_url = provider == "openai-compat" and not own_url
+    if settings.BASE_URL and (settings.API_KEY or needs_url):
+        return key or settings.API_KEY, settings.BASE_URL
+    return key or own_key, own_url
 
 
 def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
     """Build an LLMProvider for schema reduction, or None to skip AI layer.
 
-    Resolution: each setting falls back to the main provider setting.
+    Key and endpoint: see ``_resolve_reduction_endpoint``.
     Timeout is baked into the HTTP client at construction time (S-1).
     """
     provider_type = (settings.SCHEMA_REDUCTION_PROVIDER or settings.PROVIDER).lower()
-    inherited_key, inherited_url = resolve_llm_endpoint(settings, provider_type)
-    api_key = settings.SCHEMA_REDUCTION_API_KEY or inherited_key
+    api_key, base_url = _resolve_reduction_endpoint(settings, provider_type)
     model = settings.SCHEMA_REDUCTION_MODEL  # "" = provider default
-    base_url = settings.SCHEMA_REDUCTION_BASE_URL or inherited_url
     timeout_s = settings.SCHEMA_REDUCTION_TIMEOUT_MS / 1000
 
     # Cloud providers require an API key

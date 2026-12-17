@@ -11,6 +11,7 @@ from typing import Any
 
 import structlog
 
+from ..schema.load_error import text_digest, url_id
 from .backend import RecipeBackend
 
 logger = structlog.get_logger(__name__)
@@ -28,6 +29,15 @@ CREATE TABLE IF NOT EXISTS recipes (
 """
 
 _CREATE_INDEX_SQL = "CREATE INDEX IF NOT EXISTS idx_recipes_schema ON recipes(api_id, schema_hash);"
+
+
+def _scrub_api_id(api_id: str) -> str:
+    """*api_id* in ``build_api_id``'s credential-free form."""
+    kind, _, target = api_id.partition(":")
+    urls = target.split("|") if kind == "rest" else [target]
+    if len(urls) > 2:  # a "|" inside a URL: can't tell the parts apart
+        return f"{kind}:{text_digest(target)}"
+    return f"{kind}:{'|'.join(map(url_id, urls))}"
 
 
 class SQLiteBackend(RecipeBackend):
@@ -57,8 +67,22 @@ class SQLiteBackend(RecipeBackend):
             conn.execute(_CREATE_TABLE_SQL)
             conn.execute(_CREATE_INDEX_SQL)
             conn.commit()
+            self._scrub_credentials(conn)
         finally:
             conn.close()
+
+    @staticmethod
+    def _scrub_credentials(conn: sqlite3.Connection) -> None:
+        """Up to 3.4.2, api_id held the full URL, including any ?api_key= or password."""
+        ids = [row[0] for row in conn.execute("SELECT DISTINCT api_id FROM recipes")]
+        stale = [(new, old) for old in ids if (new := _scrub_api_id(old)) != old]
+        if not stale:
+            return
+        conn.execute("PRAGMA secure_delete=ON")  # overwrite the old text on disk
+        conn.executemany("UPDATE OR REPLACE recipes SET api_id = ? WHERE api_id = ?", stale)
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        logger.info("recipe_api_ids_scrubbed", count=len(stale))
 
     def _connect(self) -> sqlite3.Connection:
         """Create a new connection. WAL mode is persisted in the DB file by _init_db()."""

@@ -69,6 +69,8 @@ def test_describe_fetch_error(exc: Exception, expected: str) -> None:
 def test_safe_url_drops_credentials_and_query() -> None:
     assert safe_url(URL) == "http://api.example:8080/openapi.json"
     assert safe_url("http://[::1]:9/x?y=1") == "http://[::1]:9/x"
+    assert safe_url("me:pw@api.example/v1?k=1") == "api.example/v1"
+    assert safe_url("/specs/a.json") == "/specs/a.json"
 
 
 def _pool(handler):

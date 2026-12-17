@@ -571,8 +571,8 @@ CLI arguments override environment variables.
 | `API_AGENT_HEADER_ENV_INTERPOLATION` | No | false                    | Fill `${NAME}` in target URL/headers from `API_AGENT_HDR_<NAME>` ([details](#environment-placeholders-name)) |
 | `API_AGENT_SCHEMA_REDUCTION_PROVIDER` | No | (inherits `PROVIDER`)    | LLM provider for schema reduction  |
 | `API_AGENT_SCHEMA_REDUCTION_MODEL` | No    | (provider default)        | Model for schema reduction         |
-| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM. With a different `SCHEMA_REDUCTION_PROVIDER`, that provider's own key and endpoint are used first |
-| `API_AGENT_SCHEMA_REDUCTION_BASE_URL` | No | (inherits `BASE_URL`)    | Endpoint for schema reduction LLM  |
+| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM. If `SCHEMA_REDUCTION_PROVIDER` differs from `PROVIDER`, `API_KEY` is inherited only together with `BASE_URL` (a gateway); otherwise that provider's own variable is used |
+| `API_AGENT_SCHEMA_REDUCTION_BASE_URL` | No | (inherits `BASE_URL`)    | Endpoint for schema reduction LLM (same rule) |
 | `API_AGENT_CORS_ALLOWED_ORIGINS` | No     | (empty)                   | Comma-separated browser origins allowed to call the server; requests from any other `Origin` get 403. Empty refuses all browsers, `*` allows any. Non-browser MCP clients are unaffected. |
 | `API_AGENT_HTTP_MAX_RESPONSE_BYTES` | No  | 10000000                  | Max size of any outbound response (spec, API call) |
 | `API_AGENT_HTTP_TOTAL_TIMEOUT` | No       | 60                        | Max wall-clock seconds per outbound request |
@@ -584,7 +584,7 @@ CLI arguments override environment variables.
 | --------------- | --------------------------- | ------------------- |
 | `openai`        | `gpt-4o`                    | `OPENAI_API_KEY`    |
 | `anthropic`     | `claude-sonnet-4-20250514`  | `ANTHROPIC_API_KEY` |
-| `openai-compat` | `gpt-4o`                    | (optional)          |
+| `openai-compat` | `gpt-4o`                    | `OPENAI_API_KEY` (optional; sent to your endpoint if set) |
 
 ### Local development
 

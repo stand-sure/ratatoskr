@@ -289,6 +289,10 @@ class TestUrlRedaction:
         # All param values should be redacted
         assert redacted.count("[REDACTED]") == 3
 
+    def test_redacts_bare_token_and_fragment(self):
+        assert _redact_url("https://h/x?REALTOKEN") == "https://h/x?[REDACTED]"
+        assert _redact_url("https://h/x?a=1#SECRET") == "https://h/x?a=[REDACTED]"
+
     def test_strips_userinfo(self):
         assert _redact_url("https://me:pw@api.example.com/x") == "https://api.example.com/x"
 

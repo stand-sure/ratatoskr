@@ -114,6 +114,21 @@ class TestBuildUrl:
         url = _build_url("/users?a=1", "https://api.example.com", query_params={"b": 2})
         assert url == "https://api.example.com/users?a=1&b=2"
 
+    @pytest.mark.parametrize(
+        ("base", "expected"),
+        [
+            ("https://s.example/?rest_route=", "https://s.example/?rest_route=/wp/v2/posts&n=1"),
+            ("https://s.example/?k=K&r=/api", "https://s.example/?k=K&r=/api/wp/v2/posts&n=1"),
+            (
+                "https://p.example/?url=https://x.io",
+                "https://p.example/?url=https://x.io/wp/v2/posts&n=1",
+            ),
+        ],
+    )
+    def test_base_url_that_routes_by_query(self, base, expected):
+        """WordPress's ?rest_route= and ?url= proxies take the path as the last value."""
+        assert _build_url("/wp/v2/posts", base, query_params={"n": 1}) == expected
+
     def test_invalid_base_url_error_hides_query(self):
         with pytest.raises(ValueError, match="no host") as e:
             _build_url("/x", "https://?api_key=REALKEY")

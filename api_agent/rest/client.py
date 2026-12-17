@@ -9,6 +9,7 @@ import structlog
 
 from ..endpoint_guard import EndpointAllowlist, rest_refusal
 from ..pool import pool
+from ..schema.load_error import safe_url
 from ..utils.http import bounded_request
 
 logger = structlog.get_logger(__name__)
@@ -18,16 +19,18 @@ _UNSAFE_METHODS = {"POST", "PUT", "DELETE", "PATCH"}
 
 
 def _redact_url(url: str) -> str:
-    """Strip userinfo and query parameter values from URL for safe logging.
+    """Strip userinfo, fragment and query parameter values from URL for safe logging.
 
     Redact all query param values (not just sensitive ones) to avoid false
     negatives — any param could carry credentials or PII depending on the API.
     """
     parsed = urlparse(url)
     parsed = parsed._replace(netloc=parsed.netloc.rpartition("@")[2])
+    parsed = parsed._replace(fragment="")
     if parsed.query:
+        pairs = (pair.partition("=") for pair in parsed.query.split("&"))
         redacted_query = "&".join(
-            f"{k}=[REDACTED]" for k in parse_qs(parsed.query, keep_blank_values=True)
+            f"{name}=[REDACTED]" if eq else "[REDACTED]" for name, eq, _ in pairs
         )
         parsed = parsed._replace(query=redacted_query)
     return urlunparse(parsed)
@@ -53,6 +56,7 @@ def _build_url(
         path: API path (e.g., /users/{id})
         base_url: Base URL for API. Its own query string (e.g., ?api_key=...) is sent
             with every call and wins over a param of the same name in path or query_params.
+            If its last value is empty or a path/URL, the path is appended to that value.
         path_params: Values to substitute in path (e.g., {"id": "123"})
         query_params: Query string parameters (e.g., {"limit": 10})
 
@@ -76,12 +80,10 @@ def _build_url(
     # Validate that the URL has a proper netloc (host)
     parsed = urlparse(base_url)
     if not parsed.netloc:
-        raise ValueError(f"Invalid base URL (no host): {_redact_url(base_url)}")
+        raise ValueError(f"Invalid base URL (no host): {safe_url(base_url)}")
 
     base, _, base_query = base_url.partition("#")[0].partition("?")
     path, _, path_query = path.partition("#")[0].partition("?")
-    url = base.rstrip("/") + "/" + path.lstrip("/")
-
     fixed = parse_qs(base_query, keep_blank_values=True)
     call_params = {
         k: v for k, v in (query_params or {}).items() if v is not None and k not in fixed
@@ -89,6 +91,13 @@ def _build_url(
     path_query = "&".join(
         pair for pair in path_query.split("&") if unquote_plus(pair.partition("=")[0]) not in fixed
     )
+    last_value = base_query.rpartition("&")[2].partition("=")[2]
+    if base_query.endswith("=") or last_value.startswith("/") or "://" in last_value:
+        # The base routes by query (WordPress ?rest_route=, ?url= proxies): path goes there.
+        url = f"{base}?{base_query.rstrip('/')}/{path.lstrip('/')}"
+        base_query = ""
+    else:
+        url = base.rstrip("/") + "/" + path.lstrip("/")
     for query in (base_query, path_query, urlencode(call_params, doseq=True)):
         if query:
             url += ("&" if "?" in url else "?") + query
@@ -157,7 +166,7 @@ async def execute_request(
     logger.info(
         "rest_request",
         method=method,
-        base_url=_redact_url(base_url if "://" in base_url else f"https://{base_url}"),
+        base_url=safe_url(base_url),
         path=path.partition("?")[0],
         url=_redact_url(url),
         header_keys=sorted(request_headers.keys()),

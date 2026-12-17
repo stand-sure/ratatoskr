@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ..config import settings
 from ..executor import execute_sql, truncate_for_context_async
-from ..schema.load_error import safe_url
+from ..schema.load_error import url_id
 from .extractor import extract_recipe
 from .store import RECIPE_STORE, render_sql_safe, sha256_hex
 
@@ -349,23 +349,16 @@ def build_partial_result(
     }
 
 
-def _id_url(url: str | None) -> str | None:
-    """*url* for an api_id: userinfo, query and fragment (possible secrets) become a digest."""
-    if not url or not any(c in url for c in "?#@") or (safe := safe_url(url)) == url:
-        return url
-    return f"{safe}#{sha256_hex(url)[:12]}"
-
-
 def build_api_id(ctx, api_type: str, base_url: str = "") -> str:
     """Build api_id string for recipe matching. Stored on disk and logged: no credentials."""
-    target_url = _id_url(ctx.target_url)
+    target_url = url_id(ctx.target_url or "")
     if api_type == "graphql":
         return f"graphql:{target_url}"
     if api_type == "grpc":
         return f"grpc:{target_url}"
     if api_type == "mcp":
         return f"mcp:{target_url}"
-    return f"rest:{target_url}|{_id_url(base_url)}"
+    return f"rest:{target_url}|{url_id(base_url)}"
 
 
 def _get_results_context(query_results_var: ContextVar[dict[str, Any]]) -> dict[str, Any]:

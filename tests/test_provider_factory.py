@@ -58,7 +58,7 @@ class TestFactoryProviderResolution:
     def test_override_provider_used(self, monkeypatch):
         """When SCHEMA_REDUCTION_PROVIDER is set, it takes precedence."""
         monkeypatch.setenv("API_AGENT_PROVIDER", "openai")
-        monkeypatch.setenv("API_AGENT_API_KEY", "sk-test")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
         monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "anthropic")
         s = Settings()
         p = create_schema_reduction_provider(s)
@@ -254,11 +254,52 @@ class TestKeyMatchesProvider:
         p = create_schema_reduction_provider(Settings())
         assert "openai-proxy" in str(getattr(p, "client").base_url)
 
-    def test_other_vendor_for_reduction_uses_its_own_key_and_endpoint(self, monkeypatch):
-        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
-        monkeypatch.setenv("API_AGENT_API_KEY", "sk-ant-explicit")
-        monkeypatch.setenv("API_AGENT_BASE_URL", "https://anthropic-proxy.example")
-        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "openai")
+    @pytest.mark.parametrize(
+        ("env", "key", "url"),
+        [
+            # The main key alone belongs to the main provider: use OpenAI's own pair.
+            (
+                {"PROVIDER": "anthropic", "API_KEY": "sk-main", "REDUCE": "openai"},
+                "sk-openai",
+                "https://api.openai.com/v1",
+            ),
+            # A key and URL set together are a gateway, inherited together.
+            (
+                {"PROVIDER": "anthropic", "API_KEY": "gw", "BASE_URL": "http://gw:4000/"}
+                | {"REDUCE": "openai-compat"},
+                "gw",
+                "http://gw:4000/",
+            ),
+            # A keyless local main server does not attract the OpenAI key.
+            (
+                {"PROVIDER": "openai-compat", "BASE_URL": "http://gpu:8000/v1/"}
+                | {"REDUCE": "openai"},
+                "sk-openai",
+                "https://api.openai.com/v1",
+            ),
+            # Only a URL: usable for openai-compat, which needs one.
+            (
+                {"PROVIDER": "anthropic", "BASE_URL": "http://gw:4000/", "REDUCE": "openai-compat"},
+                "not-needed",
+                "http://gw:4000/",
+            ),
+        ],
+    )
+    def test_reduction_key_stays_with_its_endpoint(self, monkeypatch, env, key, url):
+        for name, value in env.items():
+            name = name.replace("REDUCE", "SCHEMA_REDUCTION_PROVIDER")
+            monkeypatch.setenv(f"API_AGENT_{name}", value)
         p = create_schema_reduction_provider(Settings())
-        assert _key(p) == "sk-openai"
-        assert "anthropic-proxy" not in str(getattr(p, "client").base_url)
+        assert (_key(p), str(getattr(p, "client").base_url).rstrip("/")) == (key, url.rstrip("/"))
+
+    def test_main_key_not_sent_to_another_providers_server(self, monkeypatch):
+        monkeypatch.delenv("OPENAI_API_KEY")
+        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
+        monkeypatch.setenv("API_AGENT_API_KEY", "sk-main")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "openai")
+        assert create_schema_reduction_provider(Settings()) is None
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "openai-compat")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_BASE_URL", "http://gpu:8000/v1")
+        assert _key(create_schema_reduction_provider(Settings())) == "not-needed"
+        monkeypatch.setenv("API_AGENT_BASE_URL", "http://gw:4000")
+        assert _key(create_schema_reduction_provider(Settings())) == "not-needed"

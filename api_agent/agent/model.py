@@ -31,7 +31,7 @@ def get_provider() -> LLMProvider:
         s = Settings()
         init_tracing()
 
-        api_key, base_url = resolve_llm_endpoint(s, s.PROVIDER)
+        api_key, base_url = resolve_llm_endpoint(s)
 
         _provider = create_provider(
             provider=s.PROVIDER,

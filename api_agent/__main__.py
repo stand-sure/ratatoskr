@@ -187,7 +187,7 @@ def create_app():
         try:
             s = get_settings()
             # openai-compat providers (Ollama, LM Studio, vLLM) don't require API keys
-            api_key, _ = resolve_llm_endpoint(s, s.PROVIDER)
+            api_key, _ = resolve_llm_endpoint(s)
             if not api_key and s.PROVIDER.lower() != "openai-compat":
                 checks["config"] = "no API key configured"
         except Exception as exc:
