@@ -32,6 +32,7 @@ import sys
 import threading
 import time
 import tomllib
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -419,6 +420,36 @@ def _healthy(cfg: Config, inst: Instance) -> bool:
         return False
 
 
+def _schema_status(cfg: Config, inst: Instance) -> str | None:
+    """The instance's start-up schema outcome from /ready; None if it has none."""
+    url = client_url(cfg, inst).removesuffix("/mcp") + "/ready"
+    try:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as resp:  # noqa: S310 - local URL
+                body = json.load(resp)
+        except urllib.error.HTTPError as e:  # 503 still carries the body
+            with e:
+                body = json.load(e)
+    except (OSError, ValueError):
+        return None
+    status = body.get("schema") if isinstance(body, dict) else None
+    return status if isinstance(status, str) else None
+
+
+def _schema_note(cfg: Config, inst: Instance) -> str | None:
+    """Warning for an instance that is up but couldn't read its API's schema."""
+    status = _schema_status(cfg, inst)
+    if status is None or status == "ok":
+        return None
+    # Start-up fetches without the instance's headers; client requests send them.
+    if inst.headers and status.startswith(("HTTP 401", "HTTP 403")):
+        return None
+    return (
+        f"ratatoskr-multi: '{inst.name}' has no API schema yet: {status}. "
+        "It offers no tools until the schema loads, and retries on each client request."
+    )
+
+
 def _stop(procs: dict[str, subprocess.Popen[str]], grace: float = 10.0) -> None:
     for p in procs.values():
         if p.poll() is None:
@@ -483,6 +514,9 @@ def up(cfg: Config, environ: dict[str, str], startup_timeout: float = 60.0) -> i
             print("ratatoskr-multi: all instances ready", file=sys.stderr)
             for inst in cfg.instances:
                 print(f"  {inst.name:<{width}}  {client_url(cfg, inst)}", file=sys.stderr)
+            for inst in cfg.instances:
+                if note := _schema_note(cfg, inst):
+                    print(note, file=sys.stderr)
         while not stopping.is_set():
             for name, p in procs.items():
                 if p.poll() is not None:

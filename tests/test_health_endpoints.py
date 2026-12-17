@@ -94,3 +94,16 @@ class TestReadyEndpoint:
             resp = client.get("/ready")
         assert resp.status_code == 200
         assert resp.json()["status"] == "ready"
+
+    def test_ready_reports_schema_without_failing(self, client: TestClient, monkeypatch) -> None:
+        """The target API being down is news, not a reason to take this server out."""
+        monkeypatch.setattr("api_agent.schema.startup._status", "connection refused")
+        fake = _fake_settings(API_KEY="sk-test-key")
+        with patch("api_agent.config.get_settings", return_value=fake):
+            resp = client.get("/ready")
+        assert resp.status_code == 200
+        assert resp.json()["schema"] == "connection refused"
+
+    def test_ready_omits_schema_when_not_preloaded(self, client: TestClient, monkeypatch) -> None:
+        monkeypatch.setattr("api_agent.schema.startup._status", None)
+        assert "schema" not in client.get("/ready").json()
