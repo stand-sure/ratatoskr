@@ -28,6 +28,10 @@ def set_schema_load_error(reason: str) -> None:
     _reason.set(reason)
 
 
+def schema_load_error() -> str:
+    return _reason.get()
+
+
 def safe_url(url: str) -> str:
     """*url* without userinfo, query or fragment, any of which may hold secrets."""
     parts = urlsplit(url)
@@ -74,6 +78,24 @@ def describe_fetch_error(exc: BaseException) -> str:
     if isinstance(exc, json.JSONDecodeError | yaml.YAMLError):
         return "response is not valid JSON or YAML"
     return type(exc).__name__
+
+
+def needs_traceback(exc: BaseException) -> bool:
+    """Whether the log needs more than ``describe_fetch_error``'s reason.
+
+    A refused connection, timeout or HTTP status is fully explained by it; a TLS
+    failure or anything unforeseen is not.
+    """
+    if isinstance(exc, httpx.ConnectError):
+        return describe_fetch_error(exc) not in ("connection refused", "host name not found")
+    return not isinstance(
+        exc,
+        httpx.HTTPStatusError
+        | httpx.TimeoutException
+        | ResponseLimitError
+        | json.JSONDecodeError
+        | yaml.YAMLError,
+    )
 
 
 def schema_failure_message(kind: str, url: str) -> str:

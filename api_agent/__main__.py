@@ -180,6 +180,7 @@ def create_app():
     async def ready(request):
         """Readiness probe — confirms server is configured and can accept traffic."""
         from .config import get_settings
+        from .schema.startup import schema_status
 
         checks = {"config": "ok"}
         try:
@@ -191,10 +192,11 @@ def create_app():
             checks["config"] = str(exc)
 
         all_ok = all(v == "ok" for v in checks.values())
-        return JSONResponse(
-            {"status": "ready" if all_ok else "not_ready", "checks": checks},
-            status_code=200 if all_ok else 503,
-        )
+        body: dict = {"status": "ready" if all_ok else "not_ready", "checks": checks}
+        # Informational only: this server is fine when its target API is down.
+        if (schema := schema_status()) is not None:
+            body["schema"] = schema
+        return JSONResponse(body, status_code=200 if all_ok else 503)
 
     app.router.routes.append(Route("/health", health, methods=["GET"]))
     app.router.routes.append(Route("/ready", ready, methods=["GET"]))
