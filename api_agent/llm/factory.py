@@ -100,12 +100,6 @@ def _resolve_reduction_endpoint(settings: Settings, provider: str) -> tuple[str,
     if url:
         return key or own_key, url
     if key:
-        if settings.BASE_URL:
-            logger.warning(
-                "schema_reduction_base_url_not_inherited",
-                provider=provider,
-                hint="set API_AGENT_SCHEMA_REDUCTION_BASE_URL if its key is for a gateway",
-            )
         return key, own_url
     needs_url = provider == "openai-compat" and not own_url
     if settings.BASE_URL and (needs_url or settings.API_KEY):
@@ -120,6 +114,20 @@ def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
     Timeout is baked into the HTTP client at construction time (S-1).
     """
     provider_type = (settings.SCHEMA_REDUCTION_PROVIDER or settings.PROVIDER).lower()
+    if (
+        settings.SCHEMA_REDUCTION_API_KEY
+        and settings.BASE_URL
+        and not settings.SCHEMA_REDUCTION_BASE_URL
+        and provider_type != settings.PROVIDER.lower()
+    ):
+        # The key may be for the gateway or for the vendor; a wrong guess discloses it.
+        logger.warning(
+            "schema_reduction_provider_skipped",
+            reason="set API_AGENT_SCHEMA_REDUCTION_BASE_URL to say where its API key belongs",
+            provider=provider_type,
+        )
+        return None
+
     api_key, base_url = _resolve_reduction_endpoint(settings, provider_type)
     model = settings.SCHEMA_REDUCTION_MODEL  # "" = provider default
     timeout_s = settings.SCHEMA_REDUCTION_TIMEOUT_MS / 1000

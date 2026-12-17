@@ -77,18 +77,36 @@ def _add_request_id(logger: Any, method_name: str, event_dict: dict[str, Any]) -
 
 
 _URL_USERINFO_RE = re.compile(r"(://)[^/\s'\"@]+@")
-# Queries _redact_url already handled keep their parameter names.
-_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)(?![^\s'\"]*\[REDACTED\])[^\s'\"]+")
+_URL_QUERY_RE = re.compile(r"(://[^\s'\"?]+\?)([^\s'\"]+)")
+_REDACTED_PAIR_RE = re.compile(r"([^=]*=)?\[REDACTED\]")
+
+
+def _scrub_query(match: re.Match[str]) -> str:
+    # Queries _redact_url already handled keep their parameter names.
+    if all(_REDACTED_PAIR_RE.fullmatch(pair) for pair in match[2].split("&")):
+        return match[0]
+    return f"{match[1]}[REDACTED]"
+
+
+def _scrub_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _scrub_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_scrub_value(v) for v in value]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    text = value if isinstance(value, str) else repr(value)
+    if "://" not in text:
+        return value
+    return _URL_QUERY_RE.sub(_scrub_query, _URL_USERINFO_RE.sub(r"\1", text))
 
 
 def _scrub_urls(
     logger: Any, method_name: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
-    """Drop URL credentials and query strings from all text: ours, libraries' and tracebacks."""
+    """Drop URL credentials and query strings from all values: ours, libraries', tracebacks."""
     for key, value in event_dict.items():
-        if isinstance(value, str) and "://" in value:
-            value = _URL_USERINFO_RE.sub(r"\1", value)
-            event_dict[key] = _URL_QUERY_RE.sub(r"\1[REDACTED]", value)
+        event_dict[key] = _scrub_value(value)
     return event_dict
 
 
@@ -165,6 +183,12 @@ def configure_logging(log_format: str = "json", debug: bool = False) -> None:
     handler.setFormatter(formatter)
     root_logger.addHandler(handler)
     root_logger.setLevel(log_level)
+
+    # These bring their own handlers, which would bypass the formatter's redaction
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastmcp"):
+        library_logger = logging.getLogger(name)
+        library_logger.handlers.clear()
+        library_logger.propagate = True
 
     # Quiet down noisy third-party loggers
     for name in ("httpx", "httpcore", "uvicorn.access"):

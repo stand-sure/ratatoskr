@@ -163,8 +163,13 @@ class TestConfigureLogging:
         structlog.get_logger(f"test.scrub.{log_format}").info(
             "x", error=f"no route to {url}", url="http://h/x?a=[REDACTED]"
         )
+        structlog.get_logger(f"test.scrub.{log_format}").info(
+            "y", d={"u": [url]}, ex=RuntimeError(url), both=f"{url},http://h/?a=[REDACTED]"
+        )
+        for name in ("uvicorn.error", "fastmcp.server.server"):
+            logging.getLogger(name).error("bad %s", url)
         err = capsys.readouterr().err
-        assert err.count("://h/mcp?[REDACTED]") == 2 and "a=[REDACTED]" in err
+        assert err.count("://h/mcp?[REDACTED]") == 7 and "a=[REDACTED]" in err
         assert "REALKEY" not in err and "pw@" not in err
 
     def test_console_format_does_not_crash(self, capsys):

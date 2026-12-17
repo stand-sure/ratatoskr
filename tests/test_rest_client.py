@@ -146,18 +146,31 @@ class TestBuildUrl:
         url = _build_url("/posts/1&rest_route=/users?k=guess&n=1", base)
         assert url == "https://s/?k=K&rest_route=/posts/1%26rest_route=/users&n=1"
 
-    def test_proxied_path_survives_the_proxys_decoding(self):
+    @pytest.mark.parametrize(
+        "name", ["rest.route", "rest route", "rest_route[]", "rest[route", "k"]
+    )
+    def test_php_spellings_cannot_replace_base_params(self, name):
+        """PHP reads all of these as rest_route, last one wins."""
+        from urllib.parse import quote
+
+        base = "https://s/?k=K&rest_route="
+        expected = "https://s/?k=K&rest_route=/posts"
+        assert _build_url("/posts", base, query_params={name: "/users"}) == expected
+        assert _build_url(f"/posts?{quote(name)}=/users", base) == expected
+
+    @pytest.mark.parametrize("target", ["https://x.io", "x.io"])
+    def test_proxied_path_survives_the_proxys_decoding(self, target):
         """A ?url= proxy decodes the value once; what it then requests must be our path."""
         from urllib.parse import parse_qs, urlsplit
 
-        base = "https://p/?url=https://x.io{path}"
+        base = f"https://p/?url={target}{{path}}"
         for path, params, upstream in (
             ("/posts/{id}", {"id": "1?admin=1"}, "/posts/1%3Fadmin=1"),
             ("/posts/%252e%252e/users", None, "/posts/%252e%252e/users"),
             ("/a%20b", None, "/a%20b"),
         ):
             query = parse_qs(urlsplit(_build_url(path, base, params)).query)
-            assert query == {"url": [f"https://x.io{upstream}"]}
+            assert query == {"url": [f"{target}{upstream}"]}
 
     def test_invalid_base_url_error_hides_query(self):
         with pytest.raises(ValueError, match="no host") as e:

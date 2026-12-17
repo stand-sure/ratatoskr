@@ -297,9 +297,10 @@ class TestKeyMatchesProvider:
         monkeypatch.setenv("API_AGENT_BASE_URL", "http://gpu:8000/v1")
         monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "anthropic")
         monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_API_KEY", "sk-reduction")
-        p = create_schema_reduction_provider(Settings())
-        assert _key(p) == "sk-reduction"
-        assert "gpu" not in str(getattr(p, "client").base_url)
+        # It may be a gateway key or a vendor key: guessing would leak it one way or the other.
+        assert create_schema_reduction_provider(Settings()) is None
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_BASE_URL", "https://api.anthropic.com")
+        assert _key(create_schema_reduction_provider(Settings())) == "sk-reduction"
 
     def test_reduction_key_without_a_url_warns(self, monkeypatch):
         """openai-compat has no default endpoint, so it is skipped, not sent to the main one."""

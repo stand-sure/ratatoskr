@@ -311,7 +311,10 @@ def main():
         model=settings.MODEL_NAME or "(default)",
     )
     logger.info("header_config", headers="X-Target-URL, X-API-Type, X-Target-Headers")
-    uvicorn.run(create_app(), host=settings.HOST, port=settings.PORT, log_level="info")
+    # log_config=None keeps configure_logging's handler, which redacts URL credentials
+    uvicorn.run(
+        create_app(), host=settings.HOST, port=settings.PORT, log_level="info", log_config=None
+    )
 
 
 if __name__ == "__main__":
