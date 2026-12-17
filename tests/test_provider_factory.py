@@ -221,3 +221,44 @@ class TestKeyMatchesProvider:
         monkeypatch.setenv("API_AGENT_API_KEY", "sk-explicit")
         p = create_schema_reduction_provider(Settings())
         assert _key(p) == "sk-explicit"
+
+    def test_keys_in_dotenv_resolve_the_same_way(self, monkeypatch, tmp_path):
+        monkeypatch.delenv("OPENAI_API_KEY")
+        monkeypatch.delenv("ANTHROPIC_API_KEY")
+        (tmp_path / ".env").write_text("OPENAI_API_KEY=sk-openai\nANTHROPIC_API_KEY=sk-ant\n")
+        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
+        assert _key(create_schema_reduction_provider(Settings())) == "sk-ant"
+
+    def test_anthropic_key_never_goes_to_openai(self, monkeypatch):
+        monkeypatch.delenv("OPENAI_API_KEY")
+        monkeypatch.setenv("API_AGENT_PROVIDER", "openai")
+        assert create_schema_reduction_provider(Settings()) is None
+        monkeypatch.setenv("API_AGENT_PROVIDER", "openai-compat")
+        monkeypatch.setenv("API_AGENT_BASE_URL", "http://vllm:8000/v1")
+        assert _key(create_schema_reduction_provider(Settings())) == "not-needed"
+
+    def test_openai_key_never_goes_to_anthropic(self, monkeypatch):
+        monkeypatch.delenv("ANTHROPIC_API_KEY")
+        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
+        assert create_schema_reduction_provider(Settings()) is None
+
+    def test_anthropic_ignores_openai_base_url(self, monkeypatch):
+        import api_agent.agent.model as model
+
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://openai-proxy.example/v1")
+        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
+        monkeypatch.setattr(model, "_provider", None)
+        for p in (create_schema_reduction_provider(Settings()), model.get_provider()):
+            assert "openai-proxy" not in str(getattr(p, "client").base_url)
+        monkeypatch.setenv("API_AGENT_PROVIDER", "openai")
+        p = create_schema_reduction_provider(Settings())
+        assert "openai-proxy" in str(getattr(p, "client").base_url)
+
+    def test_other_vendor_for_reduction_uses_its_own_key_and_endpoint(self, monkeypatch):
+        monkeypatch.setenv("API_AGENT_PROVIDER", "anthropic")
+        monkeypatch.setenv("API_AGENT_API_KEY", "sk-ant-explicit")
+        monkeypatch.setenv("API_AGENT_BASE_URL", "https://anthropic-proxy.example")
+        monkeypatch.setenv("API_AGENT_SCHEMA_REDUCTION_PROVIDER", "openai")
+        p = create_schema_reduction_provider(Settings())
+        assert _key(p) == "sk-openai"
+        assert "anthropic-proxy" not in str(getattr(p, "client").base_url)

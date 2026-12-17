@@ -21,7 +21,7 @@ uv run api-agent --provider openai-compat --base-url http://localhost:11434/v1 -
 
 **Tests:**
 ```bash
-uv run pytest tests/ -v              # All tests (1686 passing)
+uv run pytest tests/ -v              # All tests (1703 passing)
 uv run pytest tests/test_foo.py -v   # Single test file
 uv run pytest tests/test_foo.py::test_bar -v  # Single test
 ```
@@ -155,7 +155,7 @@ Set `X-Poll-Paths` header to enable `poll_until_done` tool:
 
 - **AIReductionLayer**: Provider-agnostic (replaces old Anthropic-only HaikuLayer). Uses `LLMProvider.complete()` with `tools=None` (security boundary).
 - **Factory**: `api_agent/llm/factory.py` — `create_schema_reduction_provider()` builds a provider from `SCHEMA_REDUCTION_*` settings, falling back to main provider config. Timeout baked into HTTP client at construction.
-- **Config**: `SCHEMA_REDUCTION_PROVIDER` (inherits `PROVIDER`), `SCHEMA_REDUCTION_MODEL` (inherits provider default), `SCHEMA_REDUCTION_API_KEY` (inherits `API_KEY`), `SCHEMA_REDUCTION_BASE_URL` (inherits `BASE_URL`)
+- **Config**: `SCHEMA_REDUCTION_PROVIDER` (inherits `PROVIDER`), `SCHEMA_REDUCTION_MODEL` (inherits provider default), `SCHEMA_REDUCTION_API_KEY` (inherits `API_KEY`), `SCHEMA_REDUCTION_BASE_URL` (inherits `BASE_URL`). Keys and endpoints go through `factory.resolve_llm_endpoint()`, which never gives one vendor another's env key
 - **Orchestrator**: Lazy singleton `_get_schema_reduction_provider()` in `orchestrator.py`, resettable via `_reset_schema_reduction_provider()` for tests
 
 ### PROFILE Preset
@@ -180,7 +180,7 @@ Query → Agent executes → Extractor LLM → Recipe stored → MCP tool `r_{na
 
 ## Testing
 
-1686 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
+1703 tests, pytest-asyncio. CI runs tests + linting + type checking on Python 3.11/3.12.
 
 ### Test Patterns
 

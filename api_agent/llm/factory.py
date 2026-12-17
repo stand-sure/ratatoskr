@@ -71,18 +71,23 @@ def create_provider(
         )
 
 
-def resolve_api_key(settings: Settings, provider: str) -> str:
-    """The LLM key for *provider*: an explicit API_AGENT_API_KEY, else that provider's own.
+def resolve_llm_endpoint(settings: Settings, provider: str) -> tuple[str, str]:
+    """(api_key, base_url) for *provider*, "" where unset.
 
-    ``settings.API_KEY`` alone prefers OPENAI_API_KEY, so with both keys exported it
-    would send the OpenAI key to Anthropic.
+    API_AGENT_API_KEY / API_AGENT_BASE_URL describe the main provider and win for it.
+    Otherwise a vendor gets only its own variables: one vendor's key must never reach
+    another's endpoint just because both are exported. A different vendor used for schema
+    reduction prefers its own key, and inherits the API_AGENT_* pair only without one.
     """
-    explicit_key = os.environ.get("API_AGENT_API_KEY", "")
-    if explicit_key:
-        return explicit_key
-    if provider == "anthropic":
-        return os.environ.get("ANTHROPIC_API_KEY", "") or settings.API_KEY
-    return settings.API_KEY or settings.OPENAI_API_KEY
+    if provider.lower() == "anthropic":
+        own_key, own_url = settings.ANTHROPIC_API_KEY, ""
+    else:
+        own_key, own_url = settings.OPENAI_API_KEY, settings.OPENAI_BASE_URL
+
+    same_vendor = (provider.lower() == "anthropic") == (settings.PROVIDER.lower() == "anthropic")
+    if own_key and not same_vendor:
+        return own_key, own_url
+    return settings.API_KEY or own_key, settings.BASE_URL or own_url
 
 
 def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
@@ -92,9 +97,10 @@ def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
     Timeout is baked into the HTTP client at construction time (S-1).
     """
     provider_type = (settings.SCHEMA_REDUCTION_PROVIDER or settings.PROVIDER).lower()
-    api_key = settings.SCHEMA_REDUCTION_API_KEY or resolve_api_key(settings, provider_type)
+    inherited_key, inherited_url = resolve_llm_endpoint(settings, provider_type)
+    api_key = settings.SCHEMA_REDUCTION_API_KEY or inherited_key
     model = settings.SCHEMA_REDUCTION_MODEL  # "" = provider default
-    base_url = settings.SCHEMA_REDUCTION_BASE_URL or settings.BASE_URL
+    base_url = settings.SCHEMA_REDUCTION_BASE_URL or inherited_url
     timeout_s = settings.SCHEMA_REDUCTION_TIMEOUT_MS / 1000
 
     # Cloud providers require an API key

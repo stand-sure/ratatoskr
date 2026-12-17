@@ -180,13 +180,15 @@ def create_app():
     async def ready(request):
         """Readiness probe — confirms server is configured and can accept traffic."""
         from .config import get_settings
+        from .llm.factory import resolve_llm_endpoint
         from .schema.startup import schema_status
 
         checks = {"config": "ok"}
         try:
             s = get_settings()
             # openai-compat providers (Ollama, LM Studio, vLLM) don't require API keys
-            if not s.API_KEY and s.PROVIDER.lower() != "openai-compat":
+            api_key, _ = resolve_llm_endpoint(s, s.PROVIDER)
+            if not api_key and s.PROVIDER.lower() != "openai-compat":
                 checks["config"] = "no API key configured"
         except Exception as exc:
             checks["config"] = str(exc)

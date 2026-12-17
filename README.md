@@ -396,37 +396,37 @@ Ratatoskr supports multiple LLM providers through a thin abstraction layer.
 ### OpenAI (default)
 
 ```bash
-OPENAI_API_KEY=sk-... uv run api-agent
+OPENAI_API_KEY=sk-... uv run api-agent --host 127.0.0.1
 ```
 
 ### Anthropic (Claude)
 
 ```bash
 # Via CLI
-uv run api-agent --provider anthropic --api-key sk-ant-...
+uv run api-agent --host 127.0.0.1 --provider anthropic --api-key sk-ant-...
 
 # Via env vars
-API_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... uv run api-agent
+API_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-... uv run api-agent --host 127.0.0.1
 
 # Custom model
-uv run api-agent --provider anthropic --model claude-opus-4-20250514
+uv run api-agent --host 127.0.0.1 --provider anthropic --model claude-opus-4-20250514
 ```
 
 ### Local Models (Ollama, LM Studio, vLLM)
 
 ```bash
 # Ollama
-uv run api-agent --provider openai-compat \
+uv run api-agent --host 127.0.0.1 --provider openai-compat \
   --base-url http://localhost:11434/v1 \
   --model llama3
 
 # LM Studio
-uv run api-agent --provider openai-compat \
+uv run api-agent --host 127.0.0.1 --provider openai-compat \
   --base-url http://localhost:1234/v1 \
   --model local-model
 
 # vLLM
-uv run api-agent --provider openai-compat \
+uv run api-agent --host 127.0.0.1 --provider openai-compat \
   --base-url http://gpu-server:8000/v1 \
   --model mistral-7b
 ```
@@ -558,7 +558,7 @@ CLI arguments override environment variables.
 | Variable                       | Required | Default                   | Description                        |
 | ------------------------------ | -------- | ------------------------- | ---------------------------------- |
 | `API_AGENT_PROVIDER`           | No       | `openai`                  | LLM provider (`openai`, `anthropic`, `openai-compat`) |
-| `API_AGENT_API_KEY`            | **Yes**  | -                         | API key (also accepts `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) |
+| `API_AGENT_API_KEY`            | **Yes**  | -                         | API key for `PROVIDER`. If unset, the provider's own variable is used: `ANTHROPIC_API_KEY` for `anthropic`, `OPENAI_API_KEY` otherwise |
 | `API_AGENT_BASE_URL`           | No*      | -                         | Custom LLM endpoint (*required for `openai-compat`) |
 | `API_AGENT_MODEL_NAME`         | No       | (provider default)        | Model name                         |
 | `API_AGENT_PORT`               | No       | 3000                      | Server port                        |
@@ -571,7 +571,7 @@ CLI arguments override environment variables.
 | `API_AGENT_HEADER_ENV_INTERPOLATION` | No | false                    | Fill `${NAME}` in target URL/headers from `API_AGENT_HDR_<NAME>` ([details](#environment-placeholders-name)) |
 | `API_AGENT_SCHEMA_REDUCTION_PROVIDER` | No | (inherits `PROVIDER`)    | LLM provider for schema reduction  |
 | `API_AGENT_SCHEMA_REDUCTION_MODEL` | No    | (provider default)        | Model for schema reduction         |
-| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM   |
+| `API_AGENT_SCHEMA_REDUCTION_API_KEY` | No  | (inherits `API_KEY`)     | API key for schema reduction LLM. With a different `SCHEMA_REDUCTION_PROVIDER`, that provider's own key and endpoint are used first |
 | `API_AGENT_SCHEMA_REDUCTION_BASE_URL` | No | (inherits `BASE_URL`)    | Endpoint for schema reduction LLM  |
 | `API_AGENT_CORS_ALLOWED_ORIGINS` | No     | (empty)                   | Comma-separated browser origins allowed to call the server; requests from any other `Origin` get 403. Empty refuses all browsers, `*` allows any. Non-browser MCP clients are unaffected. |
 | `API_AGENT_HTTP_MAX_RESPONSE_BYTES` | No  | 10000000                  | Max size of any outbound response (spec, API call) |
@@ -596,7 +596,7 @@ Use `PROFILE=local` (or `--profile local`) to set sensible defaults for local de
 #   LOG_FORMAT=console         (human-readable logs)
 #   SCHEMA_REDUCTION_ENABLED=false  (no cloud key needed)
 
-uv run api-agent --profile local \
+uv run api-agent --host 127.0.0.1 --profile local \
   --provider openai-compat \
   --base-url http://localhost:11434/v1 \
   --model llama3

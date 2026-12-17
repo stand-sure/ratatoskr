@@ -192,6 +192,19 @@ def test_build_api_id_graphql():
     assert api_id == "graphql:https://api.example.com/graphql"
 
 
+def test_build_api_id_holds_no_url_credentials():
+    """api_id is stored in recipes.db and written to logs."""
+    ctx = MagicMock()
+    ctx.target_url = "https://me:pw@api.example.com/openapi.json?token=SECRET"
+    a, b, again = (
+        build_api_id(ctx, "rest", f"https://api.example.com/v1?api_key={k}") for k in "XYX"
+    )
+    assert a.startswith("rest:https://api.example.com/openapi.json")
+    assert "SECRET" not in a and "pw" not in a and "api_key" not in a
+    assert a == again and a != b  # still separates different credentials
+    assert "pw" not in build_api_id(ctx, "graphql")
+
+
 def test_build_api_id_rest():
     """Test REST api_id format includes base_url."""
     ctx = MagicMock()

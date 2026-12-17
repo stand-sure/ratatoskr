@@ -293,7 +293,8 @@ class TestUrlRedaction:
         assert _redact_url("https://me:pw@api.example.com/x") == "https://api.example.com/x"
 
     @pytest.mark.asyncio
-    async def test_request_log_hides_base_url_credentials(self):
+    @pytest.mark.parametrize("scheme", ["https://", ""])
+    async def test_request_log_hides_base_url_credentials(self, scheme):
         from unittest.mock import patch
 
         from api_agent.rest import client
@@ -304,10 +305,31 @@ class TestUrlRedaction:
         ):
             await client.execute_request(
                 "GET",
-                "/apod",
-                base_url="https://me:pw@api.example.com/planetary?api_key=REALKEY",
+                "/apod?token=REALKEY",
+                base_url=f"{scheme}me:pw@api.example.com/planetary?api_key=REALKEY",
                 endpoint_allowlist=None,
             )
         logged = str(log.info.call_args)
         assert "api.example.com/planetary" in logged
         assert "REALKEY" not in logged and "pw" not in logged
+
+    @pytest.mark.asyncio
+    async def test_pool_debug_log_hides_userinfo(self, caplog):
+        from api_agent.pool import ConnectionPool
+
+        pool = ConnectionPool()
+        with caplog.at_level("DEBUG", logger="api_agent.pool"):
+            await pool.get_http_client("https://me:pw@api.example.com/x")
+            await pool.close_all()
+        assert caplog.text.count("https://api.example.com") == 2 and "pw" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_preloaded_spec_debug_log_hides_query(self, monkeypatch):
+        from unittest.mock import patch
+
+        from api_agent.rest import schema_loader
+
+        monkeypatch.setattr(schema_loader.SCHEMA_STORE, "get", lambda _url: {"openapi": "3.0.0"})
+        with patch.object(schema_loader, "logger") as log:
+            await schema_loader.load_openapi_spec("https://api.example.com/o.json?api_key=REALKEY")
+        assert "o.json" in str(log.debug.call_args) and "REALKEY" not in str(log.debug.call_args)

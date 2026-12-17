@@ -20,7 +20,12 @@ def client():
 
 def _fake_settings(**overrides) -> SimpleNamespace:
     """Build a minimal fake settings object for readiness probe tests."""
-    defaults = {"API_KEY": "", "PROVIDER": "openai"}
+    defaults = {
+        "PROVIDER": "openai",
+        **dict.fromkeys(
+            ("API_KEY", "BASE_URL", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY"), ""
+        ),
+    }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
 
@@ -61,6 +66,13 @@ class TestReadyEndpoint:
             resp = client.get("/ready")
         assert resp.status_code == 503
         assert resp.json()["status"] == "not_ready"
+
+    def test_ready_needs_the_providers_own_key(self, client: TestClient) -> None:
+        """Another vendor's key does not make the server ready."""
+        for provider, status in (("anthropic", 200), ("openai", 503)):
+            fake = _fake_settings(ANTHROPIC_API_KEY="sk-ant", PROVIDER=provider)
+            with patch("api_agent.config.get_settings", return_value=fake):
+                assert client.get("/ready").status_code == status
 
     def test_ready_openai_compat_no_key_returns_200(self, client: TestClient) -> None:
         """openai-compat provider without API key → 200 ready (key optional)."""

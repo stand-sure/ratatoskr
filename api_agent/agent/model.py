@@ -24,20 +24,20 @@ def get_provider() -> LLMProvider:
     if _provider is None:
         from ..config import Settings
         from ..llm import create_provider
-        from ..llm.factory import resolve_api_key
+        from ..llm.factory import resolve_llm_endpoint
         from ..tracing import init_tracing
 
         # Reload settings to pick up any env var overrides from CLI
         s = Settings()
         init_tracing()
 
-        base_url = s.BASE_URL or s.OPENAI_BASE_URL or None
+        api_key, base_url = resolve_llm_endpoint(s, s.PROVIDER)
 
         _provider = create_provider(
             provider=s.PROVIDER,
             model=s.MODEL_NAME or None,
-            api_key=resolve_api_key(s, s.PROVIDER),
-            base_url=base_url,
+            api_key=api_key,
+            base_url=base_url or None,
         )
     return _provider
 

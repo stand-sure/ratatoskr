@@ -2,7 +2,7 @@
 
 import fnmatch
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, unquote_plus, urlencode, urlparse, urlunparse
 
 import httpx
 import structlog
@@ -52,7 +52,7 @@ def _build_url(
     Args:
         path: API path (e.g., /users/{id})
         base_url: Base URL for API. Its own query string (e.g., ?api_key=...) is sent
-            with every call and wins over a query param of the same name.
+            with every call and wins over a param of the same name in path or query_params.
         path_params: Values to substitute in path (e.g., {"id": "123"})
         query_params: Query string parameters (e.g., {"limit": 10})
 
@@ -62,7 +62,9 @@ def _build_url(
     # Substitute path params
     if path_params:
         for key, value in path_params.items():
-            path = path.replace(f"{{{key}}}", str(value))
+            # A value is data: it must not start a query or fragment.
+            text = str(value).replace("?", "%3F").replace("#", "%23")
+            path = path.replace(f"{{{key}}}", text)
 
     if not base_url:
         raise ValueError("No base URL provided")
@@ -74,16 +76,20 @@ def _build_url(
     # Validate that the URL has a proper netloc (host)
     parsed = urlparse(base_url)
     if not parsed.netloc:
-        raise ValueError(f"Invalid base URL (no host): {base_url}")
+        raise ValueError(f"Invalid base URL (no host): {_redact_url(base_url)}")
 
-    base, _, base_query = base_url.partition("?")
+    base, _, base_query = base_url.partition("#")[0].partition("?")
+    path, _, path_query = path.partition("#")[0].partition("?")
     url = base.rstrip("/") + "/" + path.lstrip("/")
 
     fixed = parse_qs(base_query, keep_blank_values=True)
     call_params = {
         k: v for k, v in (query_params or {}).items() if v is not None and k not in fixed
     }
-    for query in (base_query, urlencode(call_params, doseq=True)):
+    path_query = "&".join(
+        pair for pair in path_query.split("&") if unquote_plus(pair.partition("=")[0]) not in fixed
+    )
+    for query in (base_query, path_query, urlencode(call_params, doseq=True)):
         if query:
             url += ("&" if "?" in url else "?") + query
 
@@ -151,8 +157,8 @@ async def execute_request(
     logger.info(
         "rest_request",
         method=method,
-        base_url=_redact_url(base_url),
-        path=path,
+        base_url=_redact_url(base_url if "://" in base_url else f"https://{base_url}"),
+        path=path.partition("?")[0],
         url=_redact_url(url),
         header_keys=sorted(request_headers.keys()),
     )

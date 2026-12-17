@@ -96,6 +96,29 @@ class TestBuildUrl:
         )
         assert url == "https://api.example.com/apod?api_key=K&n=1"
 
+    @pytest.mark.parametrize(
+        ("path", "path_params", "expected"),
+        [
+            ("/apod?api_key=guess&d=1", None, "/apod?api_key=K&d=1"),
+            ("/apod?api%5Fkey=guess", None, "/apod?api_key=K"),
+            ("/items/a#b", None, "/items/a?api_key=K"),
+            ("/items/{id}", {"id": "a#b?api_key=guess"}, "/items/a%23b%3Fapi_key=guess?api_key=K"),
+            ("/files/{p}", {"p": "src/a.py"}, "/files/src/a.py?api_key=K"),
+        ],
+    )
+    def test_path_cannot_displace_base_url_query(self, path, path_params, expected):
+        url = _build_url(path, "https://api.example.com?api_key=K", path_params)
+        assert url == "https://api.example.com" + expected
+
+    def test_query_in_path_joins_query_params(self):
+        url = _build_url("/users?a=1", "https://api.example.com", query_params={"b": 2})
+        assert url == "https://api.example.com/users?a=1&b=2"
+
+    def test_invalid_base_url_error_hides_query(self):
+        with pytest.raises(ValueError, match="no host") as e:
+            _build_url("/x", "https://?api_key=REALKEY")
+        assert "REALKEY" not in str(e.value)
+
     # --- Bug fix regression tests ---
 
     def test_base_url_with_path_prefix_preserved(self):
