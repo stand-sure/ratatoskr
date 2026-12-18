@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/stand-sure/ratatoskr/main/docs/ratatoskr-logo.png" alt="Ratatoskr" width="300">
+  <img src="https://raw.githubusercontent.com/stand-sure/ratatoskr/main/docs/ratatoskr-emblem.png" alt="Ratatoskr: a squirrel inside a ring of Yggdrasil's roots and branches" width="300">
 </p>
 
 <h1 align="center">Ratatoskr</h1>
