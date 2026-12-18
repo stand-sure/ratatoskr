@@ -537,3 +537,13 @@ def test_link_to_a_differently_named_folder_is_told_to_relink(tmp_path: Path, mo
     (base / "ratatoskr").symlink_to(real)
     monkeypatch.setattr(doctor, "SKILL_DIRS", (base,))
     assert "re-link" in doctor.check_skill()[0].fix
+
+
+def test_unknown_api_type_fails() -> None:
+    env = {"API_AGENT_DEFAULT_TARGET_URL": "https://x.example/openapi.json"}
+    assert doctor.check_schema(env, "openapi", has_headers=False, offline=False).status == "fail"
+
+
+def test_host_that_is_not_local_is_not_called_busy() -> None:
+    check = doctor.check_port("192.0.2.7", _free_port())  # TEST-NET-1, never local
+    assert check.status == "fail" and "not an address" in check.detail

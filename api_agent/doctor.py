@@ -7,9 +7,11 @@ go through :func:`safe_url` (no userinfo, query or fragment).
 
 from __future__ import annotations
 
+import errno
 import importlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import urllib.request
@@ -350,10 +352,19 @@ def _llm_check(
 # --- ports, state, schema ------------------------------------------------------
 
 
-def _port_free(host: str, port: int) -> bool:
-    from .multi import _port_free as free
+def _bind_error(host: str, port: int) -> OSError | None:
+    """None if *host*:*port* can be bound now, else why not."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family) as s:
+        try:
+            s.bind((host, port))
+        except OSError as exc:
+            return exc
+    return None
 
-    return free(host, port)
+
+def _port_free(host: str, port: int) -> bool:
+    return _bind_error(host, port) is None
 
 
 def _ratatoskr_health(host: str, port: int) -> bool:
@@ -372,6 +383,11 @@ def check_port(host: str, port: int) -> Check:
     title = f"Port {host}:{port}"
     if _port_free(host, port):
         return Check("ok", title, "free")
+    error = _bind_error(host, port)
+    if isinstance(error, socket.gaierror) or (error and error.errno == errno.EADDRNOTAVAIL):
+        return Check("fail", title, f"'{host}' is not an address of this machine", "fix the host")
+    if error and error.errno == errno.EACCES:
+        return Check("fail", title, "needs admin rights to listen there", "use a port above 1023")
     if _ratatoskr_health(host, port):
         return Check(
             "warn",
@@ -456,6 +472,13 @@ def check_schema(env: dict[str, str], api_type: str, has_headers: bool, offline:
             "Schema",
             f"API type '{api_type}' must be lowercase, or the server won't recognise it",
             f"use '{api_type.lower()}'",
+        )
+    if api_type not in ("graphql", "rest", "grpc", "mcp"):
+        return Check(
+            "fail",
+            "Schema",
+            f"unknown API type '{api_type}', so every query is refused",
+            "use rest, graphql, grpc or mcp",
         )
     if api_type != "rest":
         return Check("skip", "Schema", f"{shown}: {api_type} schemas load on the first query")
