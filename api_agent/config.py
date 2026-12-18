@@ -3,7 +3,7 @@
 import re
 from typing import Any, Literal
 
-from pydantic import AliasChoices, Field, computed_field, model_validator
+from pydantic import AliasChoices, Field, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Module-level list populated by the PROFILE validator for startup logging (U-1).
@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     """Settings with API_AGENT_ env prefix. OPENAI_* also accepts unprefixed."""
 
     model_config = SettingsConfigDict(env_prefix="API_AGENT_", env_file=".env", extra="ignore")
+
+    @field_validator("PROVIDER", "SCHEMA_REDUCTION_PROVIDER", mode="before")
+    @classmethod
+    def _lower_provider(cls, value: Any) -> Any:
+        """Provider names are case-insensitive: "Anthropic" means "anthropic"."""
+        return value.strip().lower() if isinstance(value, str) else value
 
     @model_validator(mode="before")
     @classmethod

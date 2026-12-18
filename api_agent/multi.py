@@ -462,6 +462,25 @@ def _stop(procs: dict[str, subprocess.Popen[str]], grace: float = 10.0) -> None:
             p.kill()
 
 
+def _ready_report(cfg: Config, notes: list[str | None], console: Any = None) -> None:
+    """The "all instances ready" list: clickable MCP URLs in a terminal, plain text otherwise."""
+    from rich.console import Console
+    from rich.text import Text
+
+    console = console or Console(stderr=True, highlight=False)
+    width = max(len(i.name) for i in cfg.instances)
+    console.print(Text("ratatoskr-multi: all instances ready", style="bold green"), soft_wrap=True)
+    for inst, note in zip(cfg.instances, notes, strict=True):
+        url = client_url(cfg, inst)
+        mark = ("⚠", "yellow") if note else ("✓", "green")
+        line = Text.assemble("  ", mark, " ", (f"{inst.name:<{width}}", "bold"), "  ")
+        line.append(url, style=f"link {url}")
+        console.print(line, soft_wrap=True)
+    for note in notes:
+        if note:
+            console.print(Text(note, style="yellow"), soft_wrap=True)
+
+
 def up(cfg: Config, environ: dict[str, str], startup_timeout: float = 60.0) -> int:
     """Start every instance, wait for /health, stream prefixed logs until stopped."""
     envs = {i.name: instance_env(cfg, i, environ) for i in cfg.instances}
@@ -511,12 +530,7 @@ def up(cfg: Config, environ: dict[str, str], startup_timeout: float = 60.0) -> i
             time.sleep(0.3)
 
         if not stopping.is_set():
-            print("ratatoskr-multi: all instances ready", file=sys.stderr)
-            for inst in cfg.instances:
-                print(f"  {inst.name:<{width}}  {client_url(cfg, inst)}", file=sys.stderr)
-            for inst in cfg.instances:
-                if note := _schema_note(cfg, inst):
-                    print(note, file=sys.stderr)
+            _ready_report(cfg, [_schema_note(cfg, inst) for inst in cfg.instances])
         while not stopping.is_set():
             for name, p in procs.items():
                 if p.poll() is not None:
@@ -564,6 +578,12 @@ def main(argv: list[str] | None = None) -> int:
         if name == "up":
             p.add_argument("--startup-timeout", type=float, default=60.0)
     sub.add_parser("schema", help="print the JSON Schema for the instances file")
+    doc = sub.add_parser(
+        "doctor",
+        help="check the install, LLM keys, ports and schemas (of an instances file, if given)",
+    )
+    doc.add_argument("file", nargs="?", help="instances file; without it, checks api-agent's env")
+    doc.add_argument("--offline", action="store_true", help="skip PyPI and schema fetches")
     sk = sub.add_parser("skill", help="the bundled agent skill for using ratatoskr")
     sk_sub = sk.add_subparsers(dest="skill_cmd", required=True)
     sk_sub.add_parser("path", help="print where the skill is in this package")
@@ -581,6 +601,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "skill":
         return _skill_command(args)
+    if args.cmd == "doctor":
+        from . import doctor
+
+        return doctor.main(args.file, args.offline)
     try:
         cfg = load_config(args.file)
         if args.cmd == "validate":

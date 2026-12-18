@@ -107,19 +107,33 @@ def _resolve_reduction_endpoint(settings: Settings, provider: str) -> tuple[str,
     return own_key, own_url
 
 
+def reduction_provider(settings: Settings) -> str:
+    """The schema-reduction provider: its own setting, else the main provider."""
+    return (settings.SCHEMA_REDUCTION_PROVIDER or settings.PROVIDER).lower()
+
+
+def reduction_key_is_ambiguous(settings: Settings) -> bool:
+    """A reduction key for another provider, with a main BASE_URL and no reduction URL.
+
+    The key may be for the gateway or for the vendor, and a wrong guess discloses it,
+    so schema reduction is skipped.
+    """
+    return bool(
+        settings.SCHEMA_REDUCTION_API_KEY
+        and settings.BASE_URL
+        and not settings.SCHEMA_REDUCTION_BASE_URL
+        and reduction_provider(settings) != settings.PROVIDER.lower()
+    )
+
+
 def create_schema_reduction_provider(settings: Settings) -> LLMProvider | None:
     """Build an LLMProvider for schema reduction, or None to skip AI layer.
 
     Key and endpoint: see ``_resolve_reduction_endpoint``.
     Timeout is baked into the HTTP client at construction time (S-1).
     """
-    provider_type = (settings.SCHEMA_REDUCTION_PROVIDER or settings.PROVIDER).lower()
-    if (
-        settings.SCHEMA_REDUCTION_API_KEY
-        and settings.BASE_URL
-        and not settings.SCHEMA_REDUCTION_BASE_URL
-        and provider_type != settings.PROVIDER.lower()
-    ):
+    provider_type = reduction_provider(settings)
+    if reduction_key_is_ambiguous(settings):
         # The key may be for the gateway or for the vendor; a wrong guess discloses it.
         logger.warning(
             "schema_reduction_provider_skipped",
