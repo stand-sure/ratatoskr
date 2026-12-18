@@ -595,14 +595,14 @@ def render(sections: list[Section], console) -> None:
     """Print *sections*. Every detail goes through the log scrubber as a last guard."""
     from rich.text import Text
 
+    from . import banner
     from .logging import _scrub_value
 
-    header = Text.assemble(
-        ("ratatoskr doctor", "bold"),
-        f"  {skill.package_version()}  ",
-        (DOCS_URL, f"link {DOCS_URL}"),
-    )
-    console.print(header, soft_wrap=True)
+    version = skill.package_version()
+    link = (DOCS_URL, f"link {DOCS_URL}")
+    plain = Text.assemble(("ratatoskr doctor", "bold"), f"  {version}  ", link)
+    lines = [Text("ratatoskr doctor", style="bold"), Text(version), Text.assemble(link)]
+    banner.header(console, lines, plain)
     counts = {"ok": 0, "warn": 0, "fail": 0, "skip": 0}
     for section in sections:
         console.print()

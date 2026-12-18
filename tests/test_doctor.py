@@ -548,3 +548,32 @@ def test_unknown_api_type_fails() -> None:
 def test_host_that_is_not_local_is_not_called_busy() -> None:
     check = doctor.check_port("192.0.2.7", _free_port())  # TEST-NET-1, never local
     assert check.status == "fail" and "not an address" in check.detail
+
+
+def test_render_shows_the_squirrel_in_a_colour_terminal() -> None:
+    import io
+
+    from rich.console import Console
+
+    buf = io.StringIO()
+    console = Console(
+        file=buf, force_terminal=True, color_system="truecolor", width=100, highlight=False
+    )
+    doctor.render([doctor.Section("Install", [Check("ok", "Python", "3.11")])], console)
+    out = buf.getvalue()
+    assert "▀" in out or "▄" in out
+    assert "ratatoskr doctor" in out and skill.package_version() in out
+    assert doctor.DOCS_URL in out
+    assert "1 ok" in out
+
+
+def test_render_stays_plain_when_piped() -> None:
+    import io
+
+    from rich.console import Console
+
+    buf = io.StringIO()
+    doctor.render([], Console(file=buf, width=100, highlight=False))
+    out = buf.getvalue()
+    assert "▀" not in out and "▄" not in out
+    assert f"ratatoskr doctor  {skill.package_version()}  {doctor.DOCS_URL}" in out

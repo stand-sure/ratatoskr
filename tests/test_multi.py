@@ -383,3 +383,22 @@ port = {ports[1]}
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_ready_report_shows_the_squirrel_in_a_colour_terminal() -> None:
+    import io
+
+    from rich.console import Console
+
+    cfg = parse_config(
+        _cfg(instance=[{"name": "a", "type": "graphql", "url": "https://a.example/graphql"}])
+    )
+    buf = io.StringIO()
+    console = Console(
+        file=buf, force_terminal=True, color_system="truecolor", width=100, highlight=False
+    )
+    multi._ready_report(cfg, [None], console)
+    out = buf.getvalue()
+    assert "▀" in out or "▄" in out
+    assert "all instances ready" in out and "1 instance " in out
+    assert multi.client_url(cfg, cfg.instances[0]) in out
