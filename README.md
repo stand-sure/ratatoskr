@@ -717,4 +717,8 @@ The core architecture — FastMCP server, dynamic tool naming, agent orchestrati
 
 The name **Ratatoskr** comes from the Norse squirrel who runs up and down Yggdrasil carrying messages between realms — a fitting metaphor for a universal API-to-LLM bridge.
 
+### Trademark
+
+**Ratatoskr™** and the Ratatoskr icons are trademarks of the project maintainers, used for this software. The MIT License covers the code, not the name or icons: a fork needs its own name and icons. See [TRADEMARK.md](https://github.com/stand-sure/ratatoskr/blob/main/TRADEMARK.md).
+
 **Upstream:** [agoda-com/api-agent](https://github.com/agoda-com/api-agent) &middot; [Blog post](https://medium.com/agoda-engineering/how-to-convert-any-api-to-mcp-with-zero-code-and-zero-deployments-using-apiagent-fa494de8eaee)
