@@ -97,7 +97,7 @@ ratatoskr-multi doctor instances.toml # optional: checks keys, ports and schemas
 ratatoskr-multi up instances.toml     # http://127.0.0.1:3941/mcp
 ```
 
-`doctor` lists each problem with its fix: a missing or misdirected LLM key, a busy port, a schema that won't load, `toon_format` not installed, an out-of-date agent skill or release. Without a file it checks the environment a lone `api-agent` would run in. It never prints a key or a URL's credentials, exits 1 if anything would fail, and `--offline` skips the PyPI and schema fetches.
+`doctor` lists each problem with its fix: a missing or misdirected LLM key, a busy port, a schema that won't load, `toon_format` not installed, an out-of-date agent skill or release. Without a file it checks the environment a lone `api-agent` would run in. It never prints a key or a URL's credentials and exits 1 if any line is marked ✗ (a port already served by a running ratatoskr is only a warning, so you can run it while `up` is running). `--offline` skips the PyPI and schema fetches.
 
 ### 4. Connect your MCP client
 

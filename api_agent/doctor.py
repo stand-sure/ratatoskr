@@ -21,9 +21,16 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from . import skill
-from .schema.load_error import safe_url
 
 Status = Literal["ok", "warn", "fail", "skip"]
+
+
+def safe_url(url: str) -> str:
+    """Lazy: schema.load_error imports config, which raises on an invalid API_AGENT_* value."""
+    from .schema.load_error import safe_url as scrub
+
+    return scrub(url)
+
 
 PYPI_JSON = "https://pypi.org/pypi/api-agent-ratatoskr/json"
 DOCS_URL = "https://github.com/stand-sure/ratatoskr#readme"
@@ -138,6 +145,16 @@ def check_skill() -> list[Check]:
             recorded, version = record["files"], record.get("version", "?")
         except (OSError, ValueError, KeyError, TypeError):
             recorded, version = None, "?"
+        if not (target / skill.RECORD).is_file():
+            checks.append(
+                Check(
+                    "warn",
+                    "Agent skill",
+                    f"{shown} was not installed by ratatoskr and differs from this release",
+                    f"move or delete {target}, then: ratatoskr-multi skill install --dest {dest}",
+                )
+            )
+            continue
         if recorded == installed:
             fix = f"ratatoskr-multi skill install --dest {dest}"
             checks.append(Check("warn", "Agent skill", f"{shown} is from {version}", fix))
@@ -348,7 +365,7 @@ def check_port(host: str, port: int) -> Check:
         return Check("ok", title, "free")
     if _ratatoskr_health(host, port):
         return Check(
-            "fail",
+            "warn",
             title,
             "in use by a running ratatoskr, so a second one can't start",
             "stop the running one first, or this is the one you meant to check",

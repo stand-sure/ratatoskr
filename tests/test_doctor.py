@@ -212,11 +212,11 @@ def test_port_held_by_something_else_fails() -> None:
     assert check.status == "fail"
 
 
-def test_port_held_by_a_running_ratatoskr_fails(monkeypatch) -> None:
+def test_port_held_by_a_running_ratatoskr_is_a_warning(monkeypatch) -> None:
     monkeypatch.setattr(doctor, "_port_free", lambda host, port: False)
     monkeypatch.setattr(doctor, "_ratatoskr_health", lambda host, port: True)
     check = doctor.check_port("127.0.0.1", 3941)
-    assert check.status == "fail"
+    assert check.status == "warn"  # doctor is often run while the servers are up
     assert "running" in check.detail
 
 
@@ -459,3 +459,35 @@ env = {{ API_AGENT_PORT = "{override}" }}
     )
     multi.main(["doctor", str(path), "--offline"])
     assert f":{override}" in capsys.readouterr().out
+
+
+def test_hand_copied_skill_is_not_told_to_force(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+
+    base = tmp_path / "skills"
+    shutil.copytree(skill.skill_dir(), base / "ratatoskr")
+    (base / "ratatoskr" / "SKILL.md").write_text("old\n")
+    monkeypatch.setattr(doctor, "SKILL_DIRS", (base,))
+    check = doctor.check_skill()[0]
+    assert "--force" not in check.fix and "move or delete" in check.fix
+
+
+def test_invalid_env_is_reported_in_a_fresh_process(tmp_path: Path) -> None:
+    """Config builds Settings at import; doctor must report, not crash or echo the value."""
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "API_AGENT_PORT": f"bad-{SECRET}"}
+    proc = subprocess.run(
+        [sys.executable, "-m", "api_agent.multi", "doctor", "--offline"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert "Traceback" not in proc.stderr, proc.stderr[-2000:]
+    assert "API_AGENT_PORT" in proc.stdout
+    assert SECRET not in proc.stdout + proc.stderr
+    assert proc.returncode == 1
