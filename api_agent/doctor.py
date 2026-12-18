@@ -113,10 +113,22 @@ def check_skill() -> list[Check]:
     checks = []
     for base in SKILL_DIRS:
         link = base.expanduser() / skill.NAME
+        if link.is_symlink() and not link.exists():
+            checks.append(
+                Check(
+                    "warn",
+                    "Agent skill",
+                    f"{link} is a link to {link.readlink()}, which is missing",
+                    f"remove the link, then: ratatoskr-multi skill install --dest {base}",
+                )
+            )
+            continue
         if not link.exists():
             continue
         target = link.resolve()
         shown = f"{link}" + (f" -> {target}" if link.is_symlink() else "")
+        # install refuses a symlink, so a linked copy is updated where it really lives
+        dest = target.parent if link.is_symlink() else base
         installed = skill._files(target)
         if installed == bundled:
             checks.append(Check("ok", "Agent skill", shown))
@@ -127,10 +139,10 @@ def check_skill() -> list[Check]:
         except (OSError, ValueError, KeyError, TypeError):
             recorded, version = None, "?"
         if recorded == installed:
-            fix = f"ratatoskr-multi skill install --dest {base}"
+            fix = f"ratatoskr-multi skill install --dest {dest}"
             checks.append(Check("warn", "Agent skill", f"{shown} is from {version}", fix))
         else:
-            fix = f"ratatoskr-multi skill install --dest {base} --force (drops your edits)"
+            fix = f"ratatoskr-multi skill install --dest {dest} --force (drops your edits)"
             checks.append(
                 Check("warn", "Agent skill", f"{shown} differs from this release (edited?)", fix)
             )
@@ -192,6 +204,18 @@ def _main_key_source(env: dict[str, str], settings, provider: str) -> str:
     return _source(env, "API_AGENT_OPENAI_API_KEY", "OPENAI_API_KEY")
 
 
+def _invalid(exc: Exception) -> str:
+    """Which settings are invalid and why, never the values (one may be a secret)."""
+    errors = getattr(exc, "errors", None)
+    if not callable(errors):
+        return f"invalid: {type(exc).__name__}"
+    parts = []
+    for err in errors(include_input=False, include_url=False):
+        name = ".".join(str(x) for x in err.get("loc", ())) or "?"
+        parts.append(f"API_AGENT_{name.upper()}: {err.get('msg', 'invalid')}")
+    return "invalid " + "; ".join(parts)
+
+
 def check_llm(env: dict[str, str]) -> list[Check]:
     """[main LLM, schema reduction] as the server would resolve them from *env*."""
     from .llm.factory import (
@@ -204,8 +228,7 @@ def check_llm(env: dict[str, str]) -> list[Check]:
     try:
         settings = _settings_for(env)
     except Exception as exc:  # noqa: BLE001 - pydantic ValidationError and friends
-        first = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
-        return [Check("fail", "Settings", f"invalid: {first}", "fix the API_AGENT_* value named")]
+        return [Check("fail", "Settings", _invalid(exc), "fix the API_AGENT_* value named")]
 
     provider = settings.PROVIDER.lower()
     if provider not in _PROVIDERS:
@@ -325,7 +348,7 @@ def check_port(host: str, port: int) -> Check:
         return Check("ok", title, "free")
     if _ratatoskr_health(host, port):
         return Check(
-            "warn",
+            "fail",
             title,
             "in use by a running ratatoskr, so a second one can't start",
             "stop the running one first, or this is the one you meant to check",
@@ -378,7 +401,10 @@ def _load_schema_subprocess(env: dict[str, str]) -> str | None:
     )
     for line in reversed(proc.stdout.splitlines()):
         if line.startswith(_SCHEMA_MARK):
-            value = json.loads(line.removeprefix(_SCHEMA_MARK))
+            try:
+                value = json.loads(line.removeprefix(_SCHEMA_MARK))
+            except ValueError:
+                return "the check itself failed (unreadable result)"
             return value if isinstance(value, str) else None
     return f"the check itself failed (exit {proc.returncode})"
 
@@ -388,6 +414,8 @@ def _load_schema(env: dict[str, str]) -> str | None:
         return _load_schema_subprocess(env)
     except subprocess.TimeoutExpired:
         return f"no answer within {SCHEMA_TIMEOUT_S:.0f} s"
+    except OSError as exc:
+        return f"the check itself failed ({exc.strerror or exc})"
 
 
 def check_schema(env: dict[str, str], api_type: str, has_headers: bool, offline: bool) -> Check:
@@ -395,6 +423,13 @@ def check_schema(env: dict[str, str], api_type: str, has_headers: bool, offline:
     if not url:
         return Check("skip", "Schema", "no target configured")
     shown = safe_url(url)
+    if api_type != api_type.lower():
+        return Check(
+            "fail",
+            "Schema",
+            f"API type '{api_type}' must be lowercase, or the server won't recognise it",
+            f"use '{api_type.lower()}'",
+        )
     if api_type != "rest":
         return Check("skip", "Schema", f"{shown}: {api_type} schemas load on the first query")
     if offline:
@@ -439,7 +474,7 @@ def single_server_sections(environ: dict[str, str], offline: bool) -> list[Secti
     section.checks.append(check_port(settings.HOST, settings.PORT))
     section.checks.append(check_state_dir(_recipe_path(settings), settings))
     has_headers = bool(settings.DEFAULT_TARGET_HEADERS)
-    api_type = settings.DEFAULT_API_TYPE.lower()
+    api_type = settings.DEFAULT_API_TYPE
     if settings.DEFAULT_TARGET_URL and not api_type:
         section.checks.append(
             Check(
@@ -479,11 +514,13 @@ def instance_sections(file: str, environ: dict[str, str], offline: bool) -> list
             continue
         env = {**_dotenv_here(), **environ, **inst_env}
         section.checks.extend(check_llm(env))
-        section.checks.append(check_port(cfg.host, inst.port))
         try:
             inst_settings = _settings_for(env)
         except Exception:  # noqa: BLE001 - already reported by check_llm
-            inst_settings = None
+            section.checks.append(Check("skip", "Port, recipes, schema", "settings are invalid"))
+            continue
+        # cfg.env / inst.env may override API_AGENT_HOST or _PORT, as they do for `up`
+        section.checks.append(check_port(inst_settings.HOST, inst_settings.PORT))
         recipes = Path(inst_env["API_AGENT_RECIPE_SQLITE_PATH"])
         section.checks.append(check_state_dir(recipes, inst_settings))
         section.checks.append(check_schema(env, inst.type, bool(inst.headers), offline))

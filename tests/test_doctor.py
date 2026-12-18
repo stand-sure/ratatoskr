@@ -212,11 +212,11 @@ def test_port_held_by_something_else_fails() -> None:
     assert check.status == "fail"
 
 
-def test_port_held_by_a_running_ratatoskr_is_a_warning(monkeypatch) -> None:
+def test_port_held_by_a_running_ratatoskr_fails(monkeypatch) -> None:
     monkeypatch.setattr(doctor, "_port_free", lambda host, port: False)
     monkeypatch.setattr(doctor, "_ratatoskr_health", lambda host, port: True)
     check = doctor.check_port("127.0.0.1", 3941)
-    assert check.status == "warn"
+    assert check.status == "fail"
     assert "running" in check.detail
 
 
@@ -395,3 +395,67 @@ def test_provider_name_case_is_ignored_by_doctor_and_server() -> None:
     env = {"API_AGENT_PROVIDER": "Anthropic", "ANTHROPIC_API_KEY": SECRET}
     assert doctor.check_llm(env)[0].status == "ok"
     assert Settings(PROVIDER="Anthropic").PROVIDER == "anthropic"  # type: ignore[call-arg]
+
+
+def test_invalid_setting_is_named_without_its_value() -> None:
+    check = doctor.check_llm({"API_AGENT_PORT": f"not-a-port-{SECRET}"})[0]
+    assert check.status == "fail"
+    assert "API_AGENT_PORT" in check.detail
+    assert SECRET not in check.detail
+
+
+def test_dangling_skill_link_is_a_warning(tmp_path: Path, monkeypatch) -> None:
+    base = tmp_path / "skills"
+    base.mkdir()
+    (base / "ratatoskr").symlink_to(tmp_path / "gone")
+    monkeypatch.setattr(doctor, "SKILL_DIRS", (base,))
+    check = doctor.check_skill()[0]
+    assert check.status == "warn" and "remove the link" in check.fix
+
+
+def test_outdated_linked_skill_fix_targets_the_real_folder(tmp_path: Path, monkeypatch) -> None:
+    real = tmp_path / "agents"
+    target = skill.install(real)
+    (target / "SKILL.md").write_text("my edits\n")
+    claude = tmp_path / "claude"
+    claude.mkdir()
+    (claude / "ratatoskr").symlink_to(target)
+    monkeypatch.setattr(doctor, "SKILL_DIRS", (claude,))
+    assert f"--dest {real.resolve()}" in doctor.check_skill()[0].fix
+
+
+def test_uppercase_api_type_is_reported(monkeypatch) -> None:
+    monkeypatch.setattr(doctor, "_load_schema", lambda env: pytest.fail("fetched"))
+    env = {"API_AGENT_DEFAULT_TARGET_URL": "https://spec.example/openapi.json"}
+    check = doctor.check_schema(env, "REST", has_headers=False, offline=False)
+    assert check.status == "fail" and "'rest'" in check.fix
+
+
+def test_malformed_schema_result_does_not_crash(monkeypatch) -> None:
+    class Done:
+        stdout = "RATATOSKR_DOCTOR_SCHEMA={broken"
+        returncode = 0
+
+    monkeypatch.setattr(doctor.subprocess, "run", lambda *a, **k: Done())
+    assert "failed" in (doctor._load_schema_subprocess({}) or "")
+
+
+def test_instance_port_override_is_checked(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
+    override = _free_port()
+    path = _write_instances(
+        tmp_path,
+        f"""
+version = 1
+[defaults]
+provider = "anthropic"
+[[instance]]
+name = "api"
+type = "graphql"
+url = "https://gql.example/graphql"
+port = {_free_port()}
+env = {{ API_AGENT_PORT = "{override}" }}
+""",
+    )
+    multi.main(["doctor", str(path), "--offline"])
+    assert f":{override}" in capsys.readouterr().out
