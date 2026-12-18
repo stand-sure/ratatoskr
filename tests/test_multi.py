@@ -296,6 +296,33 @@ def test_schema_note(monkeypatch, status, headers, expected) -> None:
         assert note is not None and expected in note
 
 
+def test_ready_report_lists_full_urls_and_notes(tmp_path: Path) -> None:
+    import io
+
+    from rich.console import Console
+
+    cfg = parse_config(
+        _cfg(
+            instance=[
+                {"name": "a", "type": "graphql", "url": "https://a.example/graphql"},
+                {"name": "long-name", "type": "rest", "url": "https://b.example/spec.json"},
+            ]
+        )
+    )
+    buf = io.StringIO()
+    multi._ready_report(
+        cfg,
+        [None, "ratatoskr-multi: 'long-name' has no API schema yet: x"],
+        Console(file=buf, width=40, highlight=False),
+    )
+    out = buf.getvalue()
+    assert "all instances ready" in out
+    for inst in cfg.instances:
+        assert multi.client_url(cfg, inst) in out  # whole, even in a narrow non-terminal
+    assert "has no API schema yet" in out
+    assert "\x1b" not in out
+
+
 def test_up_starts_and_stops_instances(tmp_path: Path) -> None:
     ports = [_free_port(), _free_port()]
     dead = "http://127.0.0.1:9/graphql"  # refused at once; start-up schema load is non-fatal

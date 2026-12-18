@@ -29,4 +29,6 @@ One instance serves one API; `ratatoskr-multi` runs several from one TOML file.
 - **Private addresses are refused by default** (localhost, 10/8, 172.16/12,
   192.168/16, 169.254/16, ::1, fc00::/7, fe80::/10). For an API on the user's own
   machine or network, turn the block off for that instance only: see setup.md.
-- Check a file with `ratatoskr-multi validate <file>` before running `up`.
+- Check a file with `ratatoskr-multi validate <file>` before running `up`. When something
+  doesn't work (no tools, auth errors, a port in use), run `ratatoskr-multi doctor <file>`
+  (or with no file for `api-agent`) and act on the lines marked ✗ or ⚠. It never prints secrets.
