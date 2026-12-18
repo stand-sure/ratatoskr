@@ -385,7 +385,9 @@ port = {ports[1]}
             proc.wait()
 
 
-def test_ready_report_shows_the_squirrel_in_a_colour_terminal() -> None:
+def test_ready_report_shows_the_squirrel_in_a_colour_terminal(monkeypatch) -> None:
+    for var in ("TERM_PROGRAM", "TERM", "KITTY_WINDOW_ID", "LC_TERMINAL"):
+        monkeypatch.delenv(var, raising=False)
     import io
 
     from rich.console import Console
@@ -399,6 +401,6 @@ def test_ready_report_shows_the_squirrel_in_a_colour_terminal() -> None:
     )
     multi._ready_report(cfg, [None], console)
     out = buf.getvalue()
-    assert "▀" in out or "▄" in out
+    assert any(ch in out for ch in "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█")
     assert "all instances ready" in out and "1 instance " in out
     assert multi.client_url(cfg, cfg.instances[0]) in out

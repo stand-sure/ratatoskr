@@ -8,6 +8,6 @@
 
 Both new images are 512×512 PNGs: cyan, teal and green on `#0d1117`, with no text. They were generated on 2026-12-18 with the Nano Banana image generator in the Antigravity CLI.
 
-The squirrel beside the `ratatoskr-multi doctor` and `up` headers is `ratatoskr-icon.png` as 24×24 pixel art in `api_agent/terminal_icon.py`, shown only in 256-colour or truecolor terminals. After changing the icon, regenerate it with `uv run --with pillow python scripts/make_terminal_icon.py` (add `--preview out.png` to see the result).
+The squirrel beside the `ratatoskr-multi doctor` and `up` headers comes from `ratatoskr-icon.png` in two forms, both 24 columns by 12 rows. Terminals with an image protocol show `api_agent/assets/terminal-icon.png`, a 256 px transparent PNG: kitty graphics in kitty and Ghostty, iTerm2 inline images in iTerm2 and WezTerm (not inside tmux or screen). Other 256-colour and truecolor terminals get quadrant-block art from `api_agent/terminal_icon.py`. After changing the icon, regenerate both with `uv run --with pillow python scripts/make_terminal_icon.py` (add `--preview out.png` to see the block version).
 
 The icons are trademarks of the project and are not covered by the MIT License. See [TRADEMARK.md](../TRADEMARK.md).

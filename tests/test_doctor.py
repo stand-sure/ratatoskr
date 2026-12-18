@@ -550,7 +550,9 @@ def test_host_that_is_not_local_is_not_called_busy() -> None:
     assert check.status == "fail" and "not an address" in check.detail
 
 
-def test_render_shows_the_squirrel_in_a_colour_terminal() -> None:
+def test_render_shows_the_squirrel_in_a_colour_terminal(monkeypatch) -> None:
+    for var in ("TERM_PROGRAM", "TERM", "KITTY_WINDOW_ID", "LC_TERMINAL"):
+        monkeypatch.delenv(var, raising=False)
     import io
 
     from rich.console import Console
@@ -561,7 +563,7 @@ def test_render_shows_the_squirrel_in_a_colour_terminal() -> None:
     )
     doctor.render([doctor.Section("Install", [Check("ok", "Python", "3.11")])], console)
     out = buf.getvalue()
-    assert "▀" in out or "▄" in out
+    assert any(ch in out for ch in "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█")
     assert "ratatoskr doctor" in out and skill.package_version() in out
     assert doctor.DOCS_URL in out
     assert "1 ok" in out
@@ -575,5 +577,5 @@ def test_render_stays_plain_when_piped() -> None:
     buf = io.StringIO()
     doctor.render([], Console(file=buf, width=100, highlight=False))
     out = buf.getvalue()
-    assert "▀" not in out and "▄" not in out
+    assert not any(ch in out for ch in "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█")
     assert f"ratatoskr doctor  {skill.package_version()}  {doctor.DOCS_URL}" in out
