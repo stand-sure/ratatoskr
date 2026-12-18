@@ -213,7 +213,8 @@ def test_port_held_by_something_else_fails() -> None:
 
 
 def test_port_held_by_a_running_ratatoskr_is_a_warning(monkeypatch) -> None:
-    monkeypatch.setattr(doctor, "_port_free", lambda host, port: False)
+    busy = OSError(98, "Address already in use")
+    monkeypatch.setattr(doctor, "_bind_error", lambda host, port: busy)
     monkeypatch.setattr(doctor, "_ratatoskr_health", lambda host, port: True)
     check = doctor.check_port("127.0.0.1", 3941)
     assert check.status == "warn"  # doctor is often run while the servers are up

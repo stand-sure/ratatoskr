@@ -356,15 +356,12 @@ def _bind_error(host: str, port: int) -> OSError | None:
     """None if *host*:*port* can be bound now, else why not."""
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     with socket.socket(family) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # as uvicorn does
         try:
             s.bind((host, port))
         except OSError as exc:
             return exc
     return None
-
-
-def _port_free(host: str, port: int) -> bool:
-    return _bind_error(host, port) is None
 
 
 def _ratatoskr_health(host: str, port: int) -> bool:
@@ -381,12 +378,12 @@ def _ratatoskr_health(host: str, port: int) -> bool:
 
 def check_port(host: str, port: int) -> Check:
     title = f"Port {host}:{port}"
-    if _port_free(host, port):
+    error = _bind_error(host, port)  # once: the answer can change between two tries
+    if error is None:
         return Check("ok", title, "free")
-    error = _bind_error(host, port)
-    if isinstance(error, socket.gaierror) or (error and error.errno == errno.EADDRNOTAVAIL):
+    if isinstance(error, socket.gaierror) or error.errno == errno.EADDRNOTAVAIL:
         return Check("fail", title, f"'{host}' is not an address of this machine", "fix the host")
-    if error and error.errno == errno.EACCES:
+    if error.errno == errno.EACCES:
         return Check("fail", title, "needs admin rights to listen there", "use a port above 1023")
     if _ratatoskr_health(host, port):
         return Check(
