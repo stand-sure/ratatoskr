@@ -491,3 +491,49 @@ def test_invalid_env_is_reported_in_a_fresh_process(tmp_path: Path) -> None:
     assert "API_AGENT_PORT" in proc.stdout
     assert SECRET not in proc.stdout + proc.stderr
     assert proc.returncode == 1
+
+
+@pytest.mark.parametrize(
+    ("latest", "current", "newer"),
+    [("3.5.0", "3.5.0rc1", True), ("3.5.0", "3.5.0.dev3", True), ("3.4.9", "3.5.0rc1", False)],
+)
+def test_prereleases_compare_correctly(latest: str, current: str, newer: bool) -> None:
+    assert doctor._newer(latest, current) is newer
+
+
+def test_schema_target_name_is_case_insensitive(monkeypatch) -> None:
+    monkeypatch.setattr(doctor, "_load_schema", lambda env: "ok")
+    env = {"api_agent_default_target_url": "https://spec.example/openapi.json"}
+    assert doctor.check_schema(env, "rest", has_headers=False, offline=False).status == "ok"
+
+
+def test_schema_child_runs_without_the_disk_cache(monkeypatch) -> None:
+    seen = {}
+
+    class Done:
+        stdout = 'RATATOSKR_DOCTOR_SCHEMA="ok"'
+        returncode = 0
+
+    def run(*args, **kwargs):
+        seen.update(kwargs["env"])
+        return Done()
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    doctor._load_schema_subprocess({"API_AGENT_SCHEMA_CACHE_DIR": "/var/cache/x"})
+    assert seen["API_AGENT_SCHEMA_CACHE_DIR"] == ""
+
+
+def test_link_to_a_differently_named_folder_is_told_to_relink(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+
+    real = tmp_path / "dotfiles" / "ratatoskr-skill"
+    shutil.copytree(skill.install(tmp_path / "staging"), real)
+    (real / "SKILL.md").write_text("old\n")
+    record = json.loads((real / skill.RECORD).read_text())
+    record["files"] = skill._files(real)
+    (real / skill.RECORD).write_text(json.dumps(record))
+    base = tmp_path / "claude"
+    base.mkdir()
+    (base / "ratatoskr").symlink_to(real)
+    monkeypatch.setattr(doctor, "SKILL_DIRS", (base,))
+    assert "re-link" in doctor.check_skill()[0].fix

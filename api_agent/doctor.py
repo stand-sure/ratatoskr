@@ -69,14 +69,16 @@ def _pypi_latest() -> str:
         return str(json.load(resp)["info"]["version"])
 
 
-def _release(version: str) -> tuple[int, ...]:
-    parts = []
-    for piece in version.split("."):
-        digits = "".join(ch for ch in piece if ch.isdigit())
-        if not digits:
-            break
-        parts.append(int(digits))
-    return tuple(parts)
+def _newer(latest: str, current: str) -> bool:
+    """Whether *latest* is a later release than *current* (PEP 440, pre-releases sort first)."""
+    try:
+        from packaging.version import InvalidVersion, Version
+    except ImportError:  # pragma: no cover - packaging comes with fastmcp
+        return latest != current
+    try:
+        return Version(latest) > Version(current)
+    except InvalidVersion:
+        return False
 
 
 def check_version(offline: bool) -> Check:
@@ -87,7 +89,7 @@ def check_version(offline: bool) -> Check:
         latest = _pypi_latest()
     except Exception:  # noqa: BLE001 - any failure just means "couldn't check"
         return Check("warn", "ratatoskr", f"{current}; couldn't reach PyPI to look for a newer one")
-    if _release(latest) > _release(current):
+    if _newer(latest, current):
         return Check(
             "warn",
             "ratatoskr",
@@ -135,7 +137,11 @@ def check_skill() -> list[Check]:
         target = link.resolve()
         shown = f"{link}" + (f" -> {target}" if link.is_symlink() else "")
         # install refuses a symlink, so a linked copy is updated where it really lives
-        dest = target.parent if link.is_symlink() else base
+        dest = target.parent if link.is_symlink() and target.name == skill.NAME else base
+        if link.is_symlink() and target.name != skill.NAME:
+            relink = f"point {link} at a fresh install: ratatoskr-multi skill install, then re-link"
+        else:
+            relink = ""
         installed = skill._files(target)
         if installed == bundled:
             checks.append(Check("ok", "Agent skill", shown))
@@ -156,10 +162,12 @@ def check_skill() -> list[Check]:
             )
             continue
         if recorded == installed:
-            fix = f"ratatoskr-multi skill install --dest {dest}"
+            fix = relink or f"ratatoskr-multi skill install --dest {dest}"
             checks.append(Check("warn", "Agent skill", f"{shown} is from {version}", fix))
         else:
-            fix = f"ratatoskr-multi skill install --dest {dest} --force (drops your edits)"
+            fix = (
+                relink or f"ratatoskr-multi skill install --dest {dest} --force (drops your edits)"
+            )
             checks.append(
                 Check("warn", "Agent skill", f"{shown} differs from this release (edited?)", fix)
             )
@@ -192,9 +200,10 @@ def _environ(env: dict[str, str]) -> Generator[None]:
 
 
 def _settings_for(env: dict[str, str]):
-    from .config import Settings
-
     with _environ(env):
+        # config builds a module-level Settings on first import: let it see *env* too
+        from .config import Settings
+
         return Settings(_env_file=None)  # type: ignore[call-arg]  # env already holds .env
 
 
@@ -410,7 +419,8 @@ def _load_schema_subprocess(env: dict[str, str]) -> str | None:
     )
     proc = subprocess.run(
         [sys.executable, "-c", code],
-        env={**env, "API_AGENT_LOG_FORMAT": "json"},
+        # no disk cache: a cached copy would hide a broken URL, and a check writes nothing
+        env={**env, "API_AGENT_LOG_FORMAT": "json", "API_AGENT_SCHEMA_CACHE_DIR": ""},
         capture_output=True,
         text=True,
         timeout=SCHEMA_TIMEOUT_S,
@@ -436,7 +446,7 @@ def _load_schema(env: dict[str, str]) -> str | None:
 
 
 def check_schema(env: dict[str, str], api_type: str, has_headers: bool, offline: bool) -> Check:
-    url = env.get("API_AGENT_DEFAULT_TARGET_URL", "")
+    url = {k.upper(): v for k, v in env.items()}.get("API_AGENT_DEFAULT_TARGET_URL", "")
     if not url:
         return Check("skip", "Schema", "no target configured")
     shown = safe_url(url)
