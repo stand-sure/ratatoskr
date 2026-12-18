@@ -23,7 +23,7 @@ from .logging import configure_logging
 from .metrics import init_metrics
 from .middleware import DynamicToolNamingMiddleware
 from .pool import pool
-from .shutdown import install_shutdown_signals, shutdown_cleanup
+from .shutdown import shutdown_cleanup
 from .tools import register_all_tools
 
 _init_temp_file_limit()
@@ -221,12 +221,7 @@ def create_app():
         except ImportError:
             pass
 
-    _shutdown_event = asyncio.Event()
-
     async def startup():
-        loop = asyncio.get_running_loop()
-        install_shutdown_signals(loop, _shutdown_event, lambda: shutdown_cleanup(pool))
-
         # Load pre-configured schemas into SCHEMA_STORE before accepting connections
         try:
             from .schema.startup import load_configured_schemas
