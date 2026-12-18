@@ -374,3 +374,24 @@ def test_rest_target_in_single_server_mode_is_loaded(monkeypatch) -> None:
     }
     assert doctor.single_server_sections(env, offline=False)[0].checks[-1].status == "ok"
     assert seen
+
+
+def test_state_dir_check_creates_nothing(tmp_path: Path) -> None:
+    target = tmp_path / "new" / "deeper" / "recipes.db"
+    assert doctor.check_state_dir(target).status == "ok"
+    assert not (tmp_path / "new").exists()
+
+
+def test_state_dir_skipped_when_recipes_stay_in_memory(tmp_path: Path) -> None:
+    settings = doctor._settings_for({"API_AGENT_RECIPE_PERSISTENCE": "memory"})
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    assert doctor.check_state_dir(blocker / "x" / "recipes.db", settings).status == "skip"
+
+
+def test_provider_name_case_is_ignored_by_doctor_and_server() -> None:
+    from api_agent.config import Settings
+
+    env = {"API_AGENT_PROVIDER": "Anthropic", "ANTHROPIC_API_KEY": SECRET}
+    assert doctor.check_llm(env)[0].status == "ok"
+    assert Settings(PROVIDER="Anthropic").PROVIDER == "anthropic"  # type: ignore[call-arg]

@@ -333,16 +333,27 @@ def check_port(host: str, port: int) -> Check:
     return Check("fail", title, "in use by another program", "free the port or choose another")
 
 
-def check_state_dir(recipe_path: Path) -> Check:
+def check_state_dir(recipe_path: Path, settings=None) -> Check:
+    """Whether the SQLite recipe store's folder exists or could be made, without making it."""
+    if settings is not None and not (
+        settings.ENABLE_RECIPES and settings.RECIPE_PERSISTENCE == "sqlite"
+    ):
+        return Check("skip", "Recipe store", "not stored on disk")
     folder = recipe_path.expanduser().parent
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        probe = folder / ".doctor-write-test"
-        probe.write_text("")
-        probe.unlink()
-    except OSError as exc:
-        return Check("fail", "Recipe store", f"{folder}: {exc.strerror or exc}", "fix permissions")
-    return Check("ok", "Recipe store", str(folder))
+    existing = folder
+    while not existing.exists() and existing != existing.parent:
+        existing = existing.parent
+    if not existing.is_dir():
+        return Check(
+            "fail", "Recipe store", f"{folder}: {existing} is not a folder", "fix the path"
+        )
+    if not os.access(existing, os.W_OK | os.X_OK):
+        return Check(
+            "fail", "Recipe store", f"{folder}: {existing} is not writable", "fix permissions"
+        )
+    return Check(
+        "ok", "Recipe store", str(folder) + ("" if folder.exists() else " (created on start)")
+    )
 
 
 def _load_schema_subprocess(env: dict[str, str]) -> str | None:
@@ -426,7 +437,7 @@ def single_server_sections(environ: dict[str, str], offline: bool) -> list[Secti
     except Exception:  # noqa: BLE001 - already reported by check_llm
         return [section]
     section.checks.append(check_port(settings.HOST, settings.PORT))
-    section.checks.append(check_state_dir(_recipe_path(settings)))
+    section.checks.append(check_state_dir(_recipe_path(settings), settings))
     has_headers = bool(settings.DEFAULT_TARGET_HEADERS)
     api_type = settings.DEFAULT_API_TYPE.lower()
     if settings.DEFAULT_TARGET_URL and not api_type:
@@ -469,7 +480,12 @@ def instance_sections(file: str, environ: dict[str, str], offline: bool) -> list
         env = {**_dotenv_here(), **environ, **inst_env}
         section.checks.extend(check_llm(env))
         section.checks.append(check_port(cfg.host, inst.port))
-        section.checks.append(check_state_dir(Path(inst_env["API_AGENT_RECIPE_SQLITE_PATH"])))
+        try:
+            inst_settings = _settings_for(env)
+        except Exception:  # noqa: BLE001 - already reported by check_llm
+            inst_settings = None
+        recipes = Path(inst_env["API_AGENT_RECIPE_SQLITE_PATH"])
+        section.checks.append(check_state_dir(recipes, inst_settings))
         section.checks.append(check_schema(env, inst.type, bool(inst.headers), offline))
     return sections
 
