@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import signal
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -221,23 +220,23 @@ class TestGracefulShutdown:
 
         from api_agent.__main__ import create_app
 
-        with (
-            patch("api_agent.__main__.install_shutdown_signals"),
-            patch("api_agent.__main__.shutdown_cleanup", new_callable=AsyncMock) as mock_cleanup,
-        ):
+        with patch("api_agent.__main__.shutdown_cleanup", new_callable=AsyncMock) as mock_cleanup:
             app = create_app()
             with TestClient(app):
                 mock_cleanup.assert_not_awaited()
             mock_cleanup.assert_awaited()
 
-    def test_lifespan_startup_installs_signals_and_loads_stores(self):
-        """Entering the app lifespan installs signal handlers and loads recipes before serving."""
+    def test_lifespan_startup_loads_stores(self):
+        """Entering the app lifespan loads recipes before serving.
+
+        Signal handling is left to uvicorn; tests/test_server_shutdown.py checks a real
+        server exits on SIGTERM/SIGINT.
+        """
         from starlette.testclient import TestClient
 
         from api_agent.__main__ import create_app
 
         with (
-            patch("api_agent.__main__.install_shutdown_signals") as mock_signals,
             patch("api_agent.__main__.shutdown_cleanup", new_callable=AsyncMock),
             patch(
                 "api_agent.recipe.store.init_recipe_store", new_callable=AsyncMock
@@ -245,34 +244,8 @@ class TestGracefulShutdown:
         ):
             app = create_app()
             with TestClient(app) as client:
-                mock_signals.assert_called_once()
                 mock_recipes.assert_awaited_once()
                 assert client.get("/health").status_code == 200
-
-    @pytest.mark.asyncio
-    async def test_install_signal_handlers(self):
-        """install_shutdown_signals registers SIGTERM/SIGINT handlers."""
-        from api_agent.shutdown import install_shutdown_signals
-
-        loop = asyncio.get_running_loop()
-        shutdown_event = asyncio.Event()
-        cleanup = AsyncMock()
-
-        try:
-            # Install handlers
-            install_shutdown_signals(loop, shutdown_event, cleanup)
-
-            # Trigger SIGTERM programmatically
-            os.kill(os.getpid(), signal.SIGTERM)
-            # Give the handler time to fire
-            await asyncio.sleep(0.1)
-
-            assert shutdown_event.is_set()
-            cleanup.assert_awaited_once()
-        finally:
-            # Remove asyncio signal handlers so other tests aren't affected
-            loop.remove_signal_handler(signal.SIGTERM)
-            loop.remove_signal_handler(signal.SIGINT)
 
     @pytest.mark.asyncio
     async def test_shutdown_cleanup_closes_resources(self):
@@ -292,6 +265,32 @@ class TestGracefulShutdown:
         mock_cleanup.assert_called_once()
 
         # Reset for other tests
+        api_agent.shutdown._shutdown_done = False
+
+    @pytest.mark.asyncio
+    async def test_shutdown_cleanup_bounds_a_slow_pool_close(self, monkeypatch):
+        """A pool close that hangs is abandoned; temp files and metrics are still cleaned up."""
+        import api_agent.shutdown
+
+        api_agent.shutdown._shutdown_done = False
+        monkeypatch.setattr(api_agent.shutdown, "POOL_CLOSE_SECONDS", 0.05)
+
+        from api_agent.shutdown import shutdown_cleanup
+
+        async def hang():
+            await asyncio.sleep(60)
+
+        mock_pool = AsyncMock()
+        mock_pool.close_all.side_effect = hang
+        with (
+            patch("api_agent.shutdown.cleanup_temp_files") as mock_temp,
+            patch("api_agent.shutdown.shutdown_metrics") as mock_metrics,
+        ):
+            await asyncio.wait_for(shutdown_cleanup(mock_pool), timeout=5)
+
+        mock_temp.assert_called_once()
+        mock_metrics.assert_called_once()
+        assert api_agent.shutdown.POOL_CLOSE_SECONDS > 0
         api_agent.shutdown._shutdown_done = False
 
     @pytest.mark.asyncio

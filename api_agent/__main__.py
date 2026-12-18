@@ -23,7 +23,7 @@ from .logging import configure_logging
 from .metrics import init_metrics
 from .middleware import DynamicToolNamingMiddleware
 from .pool import pool
-from .shutdown import install_shutdown_signals, shutdown_cleanup
+from .shutdown import shutdown_cleanup
 from .tools import register_all_tools
 
 _init_temp_file_limit()
@@ -221,12 +221,7 @@ def create_app():
         except ImportError:
             pass
 
-    _shutdown_event = asyncio.Event()
-
     async def startup():
-        loop = asyncio.get_running_loop()
-        install_shutdown_signals(loop, _shutdown_event, lambda: shutdown_cleanup(pool))
-
         # Load pre-configured schemas into SCHEMA_STORE before accepting connections
         try:
             from .schema.startup import load_configured_schemas
@@ -276,6 +271,12 @@ def create_app():
     return app
 
 
+# How long uvicorn waits for open requests after SIGTERM/SIGINT before cancelling
+# them and running the lifespan cleanup. Well below ratatoskr-multi's 10 s kill
+# (and Kubernetes' default 30 s grace period), leaving cleanup about 5 s to finish.
+GRACEFUL_SHUTDOWN_SECONDS = 5
+
+
 def configure_from_cli(argv: list[str] | None = None) -> None:
     """Parse argv, export overrides to env, and refresh the shared settings.
 
@@ -313,7 +314,12 @@ def main():
     logger.info("header_config", headers="X-Target-URL, X-API-Type, X-Target-Headers")
     # log_config=None keeps configure_logging's handler, which redacts URL credentials
     uvicorn.run(
-        create_app(), host=settings.HOST, port=settings.PORT, log_level="info", log_config=None
+        create_app(),
+        host=settings.HOST,
+        port=settings.PORT,
+        log_level="info",
+        log_config=None,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
 
 
