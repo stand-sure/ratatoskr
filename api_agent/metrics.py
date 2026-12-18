@@ -115,11 +115,16 @@ def init_metrics() -> bool:
         return False
 
 
+# Cap on the final metrics export at shutdown (the SDK default is 30 s), so an
+# unreachable collector can't outlast ratatoskr-multi's or Kubernetes' kill.
+SHUTDOWN_FLUSH_MILLIS = 3000
+
+
 def shutdown_metrics() -> None:
     """Flush and shut down the MeterProvider.  Safe to call if not initialized."""
     if _meter_provider is not None and _meter_provider is not True:
         try:
-            _meter_provider.shutdown()
+            _meter_provider.shutdown(timeout_millis=SHUTDOWN_FLUSH_MILLIS)
         except Exception as e:
             logger.warning("metrics_shutdown_failed", error=str(e))
 

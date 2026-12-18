@@ -272,9 +272,9 @@ def create_app():
 
 
 # How long uvicorn waits for open requests after SIGTERM/SIGINT before cancelling
-# them and running the lifespan cleanup. Below ratatoskr-multi's 10 s kill and
-# Kubernetes' default 30 s grace period, so cleanup runs before either kills us.
-GRACEFUL_SHUTDOWN_SECONDS = 8
+# them and running the lifespan cleanup. Well below ratatoskr-multi's 10 s kill
+# (and Kubernetes' default 30 s grace period), leaving cleanup about 5 s to finish.
+GRACEFUL_SHUTDOWN_SECONDS = 5
 
 
 def configure_from_cli(argv: list[str] | None = None) -> None:

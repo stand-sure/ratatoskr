@@ -139,4 +139,4 @@ def test_main_bounds_graceful_shutdown(monkeypatch):
     ):
         entry.main()
     assert run.call_args.kwargs["timeout_graceful_shutdown"] == entry.GRACEFUL_SHUTDOWN_SECONDS
-    assert entry.GRACEFUL_SHUTDOWN_SECONDS < 10  # ratatoskr-multi kills after 10 s
+    assert entry.GRACEFUL_SHUTDOWN_SECONDS <= 5  # leaves cleanup time before multi's 10 s kill

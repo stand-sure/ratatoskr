@@ -226,17 +226,17 @@ class TestGracefulShutdown:
                 mock_cleanup.assert_not_awaited()
             mock_cleanup.assert_awaited()
 
-    def test_lifespan_startup_loads_stores_and_leaves_signals_to_uvicorn(self):
-        """Entering the app lifespan loads recipes before serving and installs no signal handlers.
+    def test_lifespan_startup_loads_stores(self):
+        """Entering the app lifespan loads recipes before serving.
 
-        Replacing uvicorn's SIGTERM/SIGINT handlers stopped the server from ever exiting.
+        Signal handling is left to uvicorn; tests/test_server_shutdown.py checks a real
+        server exits on SIGTERM/SIGINT.
         """
         from starlette.testclient import TestClient
 
         from api_agent.__main__ import create_app
 
         with (
-            patch("asyncio.AbstractEventLoop.add_signal_handler") as mock_signals,
             patch("api_agent.__main__.shutdown_cleanup", new_callable=AsyncMock),
             patch(
                 "api_agent.recipe.store.init_recipe_store", new_callable=AsyncMock
@@ -244,7 +244,6 @@ class TestGracefulShutdown:
         ):
             app = create_app()
             with TestClient(app) as client:
-                mock_signals.assert_not_called()
                 mock_recipes.assert_awaited_once()
                 assert client.get("/health").status_code == 200
 

@@ -100,6 +100,16 @@ class TestShutdownMetrics:
         metrics.init_metrics()
         metrics.shutdown_metrics()  # Should not raise
 
+    def test_shutdown_bounds_the_flush(self, monkeypatch):
+        """The final export is capped, so an unreachable collector can't stall shutdown."""
+        from unittest.mock import MagicMock
+
+        provider = MagicMock()
+        monkeypatch.setattr(metrics, "_meter_provider", provider)
+        metrics.shutdown_metrics()
+        provider.shutdown.assert_called_once_with(timeout_millis=metrics.SHUTDOWN_FLUSH_MILLIS)
+        assert metrics.SHUTDOWN_FLUSH_MILLIS <= 3000
+
 
 class TestRecordRequest:
     """record_request() counter + histogram."""
