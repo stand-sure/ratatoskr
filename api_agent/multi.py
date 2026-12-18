@@ -469,7 +469,14 @@ def _ready_report(cfg: Config, notes: list[str | None], console: Any = None) -> 
 
     console = console or Console(stderr=True, highlight=False)
     width = max(len(i.name) for i in cfg.instances)
-    console.print(Text("ratatoskr-multi: all instances ready", style="bold green"), soft_wrap=True)
+    from . import banner, skill
+
+    title = Text("ratatoskr-multi: all instances ready", style="bold green")
+    count = len(cfg.instances)
+    detail = Text(
+        f"{count} instance{'s' if count != 1 else ''}  ·  ratatoskr {skill.package_version()}"
+    )
+    banner.header(console, [title, detail], title)
     for inst, note in zip(cfg.instances, notes, strict=True):
         url = client_url(cfg, inst)
         mark = ("⚠", "yellow") if note else ("✓", "green")
