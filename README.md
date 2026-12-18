@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/stand-sure/ratatoskr/main/docs/ratatoskr-logo.png" alt="Ratatoskr" width="300">
+  <img src="https://raw.githubusercontent.com/stand-sure/ratatoskr/main/docs/ratatoskr-emblem.png" alt="Ratatoskr: a squirrel inside a ring of Yggdrasil's roots and branches" width="300">
 </p>
 
 <h1 align="center">Ratatoskr</h1>
@@ -716,5 +716,9 @@ The core architecture — FastMCP server, dynamic tool naming, agent orchestrati
 - **GraphQL partial success fix** — Returns both `data` and `errors` when both present, per the GraphQL specification
 
 The name **Ratatoskr** comes from the Norse squirrel who runs up and down Yggdrasil carrying messages between realms — a fitting metaphor for a universal API-to-LLM bridge.
+
+### Trademark
+
+**Ratatoskr™** and the Ratatoskr icons are trademarks of the project maintainers, used for this software. The MIT License covers the code, not the name or icons: a fork needs its own name and icons. See [TRADEMARK.md](https://github.com/stand-sure/ratatoskr/blob/main/TRADEMARK.md).
 
 **Upstream:** [agoda-com/api-agent](https://github.com/agoda-com/api-agent) &middot; [Blog post](https://medium.com/agoda-engineering/how-to-convert-any-api-to-mcp-with-zero-code-and-zero-deployments-using-apiagent-fa494de8eaee)
