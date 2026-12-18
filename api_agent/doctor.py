@@ -428,8 +428,19 @@ def single_server_sections(environ: dict[str, str], offline: bool) -> list[Secti
     section.checks.append(check_port(settings.HOST, settings.PORT))
     section.checks.append(check_state_dir(_recipe_path(settings)))
     has_headers = bool(settings.DEFAULT_TARGET_HEADERS)
-    api_type = settings.DEFAULT_API_TYPE or "rest"
-    section.checks.append(check_schema(env, api_type, has_headers, offline))
+    api_type = settings.DEFAULT_API_TYPE.lower()
+    if settings.DEFAULT_TARGET_URL and not api_type:
+        section.checks.append(
+            Check(
+                "warn",
+                "Schema",
+                "API_AGENT_DEFAULT_API_TYPE is not set, so every client must send X-API-Type "
+                "and nothing is loaded at start-up",
+                "set API_AGENT_DEFAULT_API_TYPE (rest, graphql, grpc or mcp)",
+            )
+        )
+    else:
+        section.checks.append(check_schema(env, api_type, has_headers, offline))
     return [section]
 
 

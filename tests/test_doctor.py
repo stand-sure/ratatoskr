@@ -348,3 +348,29 @@ def test_warnings_alone_exit_zero(monkeypatch, capsys) -> None:
     monkeypatch.setattr(doctor, "_pypi_latest", lambda: "999.0.0")
     assert multi.main(["doctor"]) == 0
     assert "999.0.0" in capsys.readouterr().out
+
+
+def test_target_without_an_api_type_warns_instead_of_fetching(monkeypatch) -> None:
+    monkeypatch.setattr(doctor, "_load_schema", lambda env: pytest.fail("fetched"))
+    env = {
+        "OPENAI_API_KEY": SECRET,
+        "API_AGENT_PORT": str(_free_port()),
+        "API_AGENT_DEFAULT_TARGET_URL": "https://api.example/openapi.json",
+    }
+    checks = doctor.single_server_sections(env, offline=False)[0].checks
+    schema = checks[-1]
+    assert schema.status == "warn"
+    assert "API_AGENT_DEFAULT_API_TYPE" in schema.fix
+
+
+def test_rest_target_in_single_server_mode_is_loaded(monkeypatch) -> None:
+    seen = []
+    monkeypatch.setattr(doctor, "_load_schema", lambda env: seen.append(env) or "ok")
+    env = {
+        "OPENAI_API_KEY": SECRET,
+        "API_AGENT_PORT": str(_free_port()),
+        "API_AGENT_DEFAULT_TARGET_URL": "https://api.example/openapi.json",
+        "API_AGENT_DEFAULT_API_TYPE": "rest",
+    }
+    assert doctor.single_server_sections(env, offline=False)[0].checks[-1].status == "ok"
+    assert seen
