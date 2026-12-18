@@ -268,6 +268,32 @@ class TestGracefulShutdown:
         api_agent.shutdown._shutdown_done = False
 
     @pytest.mark.asyncio
+    async def test_shutdown_cleanup_bounds_a_slow_pool_close(self, monkeypatch):
+        """A pool close that hangs is abandoned; temp files and metrics are still cleaned up."""
+        import api_agent.shutdown
+
+        api_agent.shutdown._shutdown_done = False
+        monkeypatch.setattr(api_agent.shutdown, "POOL_CLOSE_SECONDS", 0.05)
+
+        from api_agent.shutdown import shutdown_cleanup
+
+        async def hang():
+            await asyncio.sleep(60)
+
+        mock_pool = AsyncMock()
+        mock_pool.close_all.side_effect = hang
+        with (
+            patch("api_agent.shutdown.cleanup_temp_files") as mock_temp,
+            patch("api_agent.shutdown.shutdown_metrics") as mock_metrics,
+        ):
+            await asyncio.wait_for(shutdown_cleanup(mock_pool), timeout=5)
+
+        mock_temp.assert_called_once()
+        mock_metrics.assert_called_once()
+        assert api_agent.shutdown.POOL_CLOSE_SECONDS > 0
+        api_agent.shutdown._shutdown_done = False
+
+    @pytest.mark.asyncio
     async def test_shutdown_cleanup_is_idempotent(self):
         """shutdown_cleanup only runs once even if called multiple times."""
         import api_agent.shutdown

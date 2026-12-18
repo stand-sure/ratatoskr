@@ -108,7 +108,7 @@ class TestShutdownMetrics:
         monkeypatch.setattr(metrics, "_meter_provider", provider)
         metrics.shutdown_metrics()
         provider.shutdown.assert_called_once_with(timeout_millis=metrics.SHUTDOWN_FLUSH_MILLIS)
-        assert metrics.SHUTDOWN_FLUSH_MILLIS <= 3000
+        assert metrics.SHUTDOWN_FLUSH_MILLIS <= 2000
 
 
 class TestRecordRequest:

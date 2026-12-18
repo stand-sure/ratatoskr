@@ -117,7 +117,7 @@ def init_metrics() -> bool:
 
 # Cap on the final metrics export at shutdown (the SDK default is 30 s), so an
 # unreachable collector can't outlast ratatoskr-multi's or Kubernetes' kill.
-SHUTDOWN_FLUSH_MILLIS = 3000
+SHUTDOWN_FLUSH_MILLIS = 2000
 
 
 def shutdown_metrics() -> None:
