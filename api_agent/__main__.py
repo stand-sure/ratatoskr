@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from . import __version__
 from .config import settings
 from .executor import _init_temp_file_limit
 from .logging import configure_logging
@@ -62,6 +63,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Universal MCP server — turn any API into an MCP endpoint. "
         "Query in natural language, get results even when the API can't.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "--provider",
         choices=SUPPORTED_PROVIDERS,

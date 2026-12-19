@@ -32,3 +32,4 @@ One instance serves one API; `ratatoskr-multi` runs several from one TOML file.
 - Check a file with `ratatoskr-multi validate <file>` before running `up`. When something
   doesn't work (no tools, auth errors, a port in use), run `ratatoskr-multi doctor <file>`
   (or with no file for `api-agent`) and act on the lines marked ✗ or ⚠. It never prints secrets.
+  `ratatoskr-multi --version` (or `api-agent --version`) prints the installed version.
