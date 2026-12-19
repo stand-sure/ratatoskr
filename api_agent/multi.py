@@ -572,6 +572,9 @@ def _skill_command(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ratatoskr-multi", description=__doc__.split("\n")[0])
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {skill.package_version()}"
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name, help_ in (
         ("validate", "check the instances file"),
