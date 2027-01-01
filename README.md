@@ -579,7 +579,7 @@ CLI arguments override environment variables.
 | `API_AGENT_CORS_ALLOWED_ORIGINS` | No     | (empty)                   | Comma-separated browser origins allowed to call the server; requests from any other `Origin` get 403. Empty refuses all browsers, `*` allows any. Non-browser MCP clients are unaffected. |
 | `API_AGENT_HTTP_MAX_RESPONSE_BYTES` | No  | 10000000                  | Max size of any outbound response (spec, API call) |
 | `API_AGENT_HTTP_TOTAL_TIMEOUT` | No       | 60                        | Max wall-clock seconds per outbound request |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`  | No       | -                         | OpenTelemetry tracing endpoint     |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`  | No       | -                         | OpenTelemetry metrics and traces   |
 
 **Provider defaults:**
 
@@ -698,7 +698,12 @@ deploy/
 
 ## Observability
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` to enable OpenTelemetry tracing. Works with Jaeger, Zipkin, Grafana Tempo, Arize Phoenix.
+See where the time and the tokens go. Ratatoskr counts requests, tokens and turns, times each stage, and can trace one question from start to finish.
+
+- **Collector:** set `OTEL_EXPORTER_OTLP_ENDPOINT` to send OpenTelemetry metrics and traces. Works with Jaeger, Zipkin, Grafana Tempo and Arize Phoenix.
+- **Prometheus:** install the `prometheus` extra and read `/metrics` on the server's port.
+
+[Observability](https://github.com/stand-sure/ratatoskr/blob/main/docs/observability.md) lists every metric and span, with starter queries.
 
 ---
 
