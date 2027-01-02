@@ -76,6 +76,7 @@ docker run -p 3000:3000 -e OPENAI_API_KEY="..." ratatoskr
   - **context.py**: Header parsing → `RequestContext`, tool name generation
   - **middleware.py**: Dynamic tool naming per session
   - **tracing.py**: OpenTelemetry tracing via OTLP
+  - **metrics.py**: OpenTelemetry metrics, via OTLP or `/metrics`; `docs/observability.md` lists every metric and span, so update it with them
 
 - **api_agent/llm/**: LLM provider abstraction (Ratatoskr addition)
   - **provider.py**: `LLMProvider` ABC with `complete()` and `run_tool_loop()`
